@@ -95,13 +95,15 @@ jobs:
           toolchain: 'gnat_native=14.2.1 gprbuild=25.0.1'
           cache: true
 
-      - name: Cache Alire releases
+      - name: Cache Alire dependencies
         uses: actions/cache@v4
         with:
-          path: ~/.local/share/alire/releases
-          key: alire-static-${{ runner.os }}-${{ hashFiles('alire.toml') }}
+          path: |
+            ~/.local/share/alire/builds
+            ~/.local/share/alire/releases
+          key: alire-static-v2-${{ runner.os }}-${{ hashFiles('alire.toml') }}
           restore-keys: |
-            alire-static-${{ runner.os }}-
+            alire-static-v2-${{ runner.os }}-
 
       - name: Cache AdaLang Analyzer
         id: cache-adalang
@@ -124,7 +126,9 @@ jobs:
 
       - name: Run AdaLang Analyzer
         run: |
-          alr -n update
+          # Sync build dirs and run generation/post-fetch actions (creates aws_config.gpr
+          # and generated setup specs) without spending time compiling dependencies.
+          alr -n build --stop-after=pre-build
           ANALYZER="$HOME/.cache/adalang-analyzer/${ADALANG_ANALYZER_VERSION}/adalang_analyzer-${ADALANG_ANALYZER_VERSION}-linux-x86_64/bin/adalang_analyzer"
           "$ANALYZER" --version
           mkdir -p adalang-reports
