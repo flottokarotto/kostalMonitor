@@ -8,10 +8,10 @@ package Monitor.Time is
 
    subtype Timestamp_Ms is Interfaces.Integer_64;
 
-   --  UTC Unix epoch time in milliseconds (CLOCK_REALTIME)
+   --  UTC Unix epoch time in milliseconds (standard Ada.Calendar)
    function Now_Ms return Timestamp_Ms;
 
-   --  Monotonic clock in milliseconds (CLOCK_MONOTONIC) for RTT & scheduling
+   --  Monotonic clock in milliseconds (standard Ada.Real_Time) for RTT & scheduling
    function Monotonic_Ms return Interfaces.Integer_64;
 
    --  Monotonic clock truncated to Unsigned_32 for Ada_Modbus.Master

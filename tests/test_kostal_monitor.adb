@@ -53,6 +53,26 @@ procedure Test_Kostal_Monitor is
       Rm (Tmp_DB & "-shm");
    end Cleanup_DB;
 
+   procedure Test_Time_Clock is
+      T_Wall : constant Monitor.Time.Timestamp_Ms := Monitor.Time.Now_Ms;
+      M0     : constant Integer_64 := Monitor.Time.Monotonic_Ms;
+      U0     : constant Unsigned_32 := Monitor.Time.Modbus_Tick_Ms;
+      M1     : Integer_64;
+      U1     : Unsigned_32;
+      Delta_M : Integer_64;
+   begin
+      Put_Line ("--- Portable Ada Time Clock Tests ---");
+      Assert (T_Wall > 1_700_000_000_000, "Now_Ms returns valid post-2023 UTC epoch ms");
+      delay 0.05;
+      M1 := Monitor.Time.Monotonic_Ms;
+      U1 := Monitor.Time.Modbus_Tick_Ms;
+      Delta_M := M1 - M0;
+      Assert (Delta_M >= 40 and then Delta_M <= 1000,
+              "Monotonic_Ms advances ~50 ms across delay 0.05");
+      Assert (U1 - U0 >= 40 and then U1 - U0 <= 1000,
+              "Modbus_Tick_Ms advances monotonically across delay 0.05");
+   end Test_Time_Clock;
+
    procedure Test_Database is
       W       : Monitor.Database.Writer_Handle;
       Base_Ts : constant Monitor.Time.Timestamp_Ms := Monitor.Time.Now_Ms - 10_000;
@@ -754,6 +774,7 @@ procedure Test_Kostal_Monitor is
 
 begin
    Put_Line ("=== kostal_monitor Integration Tests ===");
+   Test_Time_Clock;
    Test_Database;
    Test_Database_Overflow;
    Test_Clock_Jump_And_Migration;

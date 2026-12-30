@@ -1,48 +1,40 @@
---  Monitor.Time - Implementation (POSIX clock_gettime)
+--  Monitor.Time - Implementation (portable standard Ada.Calendar / Ada.Real_Time)
 --  Copyright (c) 2026 Florian Fischer
 --  SPDX-License-Identifier: MIT
 
-with Interfaces.C;
+with Ada.Calendar;
+with Ada.Calendar.Arithmetic;
+with Ada.Calendar.Formatting;
+with Ada.Real_Time;
 
 package body Monitor.Time is
 
-   use type Interfaces.C.int;
    use type Interfaces.Integer_64;
 
-   CLOCK_REALTIME  : constant Interfaces.C.int := 0;
-   CLOCK_MONOTONIC : constant Interfaces.C.int := 1;
-
-   type Timespec is record
-      Tv_Sec  : Interfaces.C.long := 0;
-      Tv_Nsec : Interfaces.C.long := 0;
-   end record
-     with Convention => C;
-
-   function C_Clock_Gettime
-     (Clk_Id : Interfaces.C.int;
-      Tp     : access Timespec) return Interfaces.C.int
-     with Import,
-          Convention    => C,
-          External_Name => "clock_gettime";
-
-   function Read_Clock_Ms (Clk_Id : Interfaces.C.int) return Interfaces.Integer_64 is
-      Ts : aliased Timespec;
-      Rc : constant Interfaces.C.int := C_Clock_Gettime (Clk_Id, Ts'Access);
-   begin
-      if Rc /= 0 then
-         return 0;
-      end if;
-      return Interfaces.Integer_64 (Ts.Tv_Sec) * 1_000
-           + Interfaces.Integer_64 (Ts.Tv_Nsec) / 1_000_000;
-   end Read_Clock_Ms;
+   Unix_Epoch : constant Ada.Calendar.Time :=
+     Ada.Calendar.Formatting.Time_Of
+       (Year      => 1970,
+        Month     => 1,
+        Day       => 1,
+        Time_Zone => 0);
 
    ------------
    -- Now_Ms --
    ------------
 
    function Now_Ms return Timestamp_Ms is
+      Days  : Ada.Calendar.Arithmetic.Day_Count;
+      Secs  : Duration;
+      Leaps : Ada.Calendar.Arithmetic.Leap_Seconds_Count;
    begin
-      return Read_Clock_Ms (CLOCK_REALTIME);
+      Ada.Calendar.Arithmetic.Difference
+        (Left         => Ada.Calendar.Clock,
+         Right        => Unix_Epoch,
+         Days         => Days,
+         Seconds      => Secs,
+         Leap_Seconds => Leaps);
+      return Interfaces.Integer_64 (Days) * 86_400_000
+           + Interfaces.Integer_64 (Long_Float'Truncation (Long_Float (Secs) * 1_000.0));
    end Now_Ms;
 
    ------------------
@@ -50,8 +42,14 @@ package body Monitor.Time is
    ------------------
 
    function Monotonic_Ms return Interfaces.Integer_64 is
+      Secs : Ada.Real_Time.Seconds_Count;
+      Sub  : Ada.Real_Time.Time_Span;
    begin
-      return Read_Clock_Ms (CLOCK_MONOTONIC);
+      Ada.Real_Time.Split (Ada.Real_Time.Clock, Secs, Sub);
+      return Interfaces.Integer_64 (Secs) * 1_000
+           + Interfaces.Integer_64
+               (Long_Float'Truncation
+                  (Long_Float (Ada.Real_Time.To_Duration (Sub)) * 1_000.0));
    end Monotonic_Ms;
 
    --------------------
