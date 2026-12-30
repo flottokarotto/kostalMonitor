@@ -12,6 +12,7 @@ with Interfaces;            use Interfaces;
 
 with Ada_JSON;
 with Ada_Modbus;
+with Ada_Sqlite_Thin;
 with Monitor.Database;
 with Monitor.Filter;
 with Monitor.JSON;
@@ -461,6 +462,200 @@ procedure Test_Kostal_Monitor is
       end;
    end Test_PT1_Filter;
 
+   procedure Test_Clock_Jump_And_Migration is
+      W       : Monitor.Database.Writer_Handle;
+      Base_Ts : constant Monitor.Time.Timestamp_Ms := Monitor.Time.Now_Ms - 20_000;
+      Inv_B   : Inverter_Sample_Array (1 .. 3);
+      KSEM_B  : KSEM_Sample_Array (1 .. 3);
+   begin
+      Put_Line ("--- Clock-Jump, FIFO Eviction & v1->v2 Migration Tests ---");
+
+      --  1. Duplicate timestamps and backwards clock jump must never overwrite rows
+      Cleanup_DB;
+      Monitor.Database.Initialize_Schema (Tmp_DB);
+      Monitor.Database.Open_Writer (W, Tmp_DB);
+
+      declare
+         Ts_Arr : constant array (1 .. 3) of Monitor.Time.Timestamp_Ms :=
+           [Base_Ts, Base_Ts, Base_Ts - 3_600_000];
+      begin
+         for I in 1 .. 3 loop
+            Inv_B (I) :=
+              (Ts_Ms        => Ts_Arr (I),
+               AC_Power_W   => Float (I) * 100.0,
+               DC_Power_W   => Float (I) * 110.0,
+               MPPT_Count   => 2,
+               MPPT_Strings =>
+                 [1 => (1, 500.0, 1.0, Float (I) * 50.0, 4, True),
+                  2 => (2, 480.0, 1.0, Float (I) * 55.0, 4, True),
+                  others => <>],
+               Valid        => True,
+               others       => <>);
+            KSEM_B (I) :=
+              (Ts_Ms         => Ts_Arr (I),
+               Total_Power_W => Float (I) * 25.0,
+               Valid         => True,
+               others        => <>);
+         end loop;
+      end;
+
+      Monitor.Database.Flush_Batch (W, Inv_B, KSEM_B);
+      declare
+         S : constant DB_Stats := Monitor.Database.Get_DB_Stats (Tmp_DB);
+      begin
+         Assert (S.Inverter_Rows = 3 and then S.KSEM_Rows = 3 and then S.MPPT_Rows = 6,
+                 "Duplicate & backwards ts_ms preserved without overwrite (3/3/6)");
+      end;
+      Monitor.Database.Close_Writer (W);
+      Cleanup_DB;
+
+      --  2. FIFO eviction by surrogate id evicts bogus future timestamp inserted first
+      Monitor.Database.Initialize_Schema (Tmp_DB);
+      Monitor.Database.Open_Writer (W, Tmp_DB);
+
+      declare
+         Ten_Years_Ms : constant Integer_64 := 315_360_000_000;
+         Future_Inv   : constant Inverter_Sample_Array (1 .. 1) :=
+           [1 => (Ts_Ms        => Base_Ts + Ten_Years_Ms,
+                  AC_Power_W   => 999.0,
+                  MPPT_Count   => 2,
+                  MPPT_Strings =>
+                    [1 => (1, 500.0, 1.0, 500.0, 4, True),
+                     2 => (2, 480.0, 1.0, 480.0, 4, True),
+                     others => <>],
+                  Valid        => True,
+                  others       => <>)];
+         Future_KSEM  : constant KSEM_Sample_Array (1 .. 1) :=
+           [1 => (Ts_Ms => Base_Ts + Ten_Years_Ms, Total_Power_W => 999.0,
+                  Valid => True, others => <>)];
+         Norm_Inv     : Inverter_Sample_Array (1 .. 5);
+         Norm_KSEM    : KSEM_Sample_Array (1 .. 5);
+      begin
+         Monitor.Database.Flush_Batch (W, Future_Inv, Future_KSEM);
+         for I in 1 .. 5 loop
+            Norm_Inv (I) :=
+              (Ts_Ms        => Base_Ts + Integer_64 (I) * 1000,
+               AC_Power_W   => Float (I) * 100.0,
+               MPPT_Count   => 2,
+               MPPT_Strings =>
+                 [1 => (1, 500.0, 1.0, 100.0, 4, True),
+                  2 => (2, 480.0, 1.0, 120.0, 4, True),
+                  others => <>],
+               Valid        => True,
+               others       => <>);
+            Norm_KSEM (I) :=
+              (Ts_Ms         => Base_Ts + Integer_64 (I) * 1000,
+               Total_Power_W => Float (I) * 50.0,
+               Valid         => True,
+               others        => <>);
+         end loop;
+         Monitor.Database.Flush_Batch (W, Norm_Inv, Norm_KSEM);
+      end;
+
+      Monitor.Database.Enforce_Max_Samples (W, Max_Samples => 5);
+      declare
+         S : constant DB_Stats := Monitor.Database.Get_DB_Stats (Tmp_DB);
+      begin
+         Assert (S.Inverter_Rows = 5 and then S.KSEM_Rows = 5 and then S.MPPT_Rows = 10,
+                 "FIFO eviction kept 5/5/10 rows");
+         Assert (S.Latest_Ms = Base_Ts + 5000,
+                 "FIFO eviction dropped oldest-inserted bogus future row");
+      end;
+      Monitor.Database.Close_Writer (W);
+      Cleanup_DB;
+
+      --  3. Automatic in-place migration from schema v1 to v2
+      declare
+         Raw_DB : Ada_Sqlite_Thin.DB_Descriptor := null;
+      begin
+         Ada_Sqlite_Thin.Open (Raw_DB, Tmp_DB, Busy_Timeout => 5000);
+         Ada_Sqlite_Thin.Exec (Raw_DB,
+           "CREATE TABLE devices (role TEXT PRIMARY KEY,host TEXT,port INTEGER,unit_id INTEGER," &
+           "manufacturer TEXT,model TEXT,serial TEXT,firmware TEXT,models_csv TEXT,updated_ms INTEGER);");
+         Ada_Sqlite_Thin.Exec (Raw_DB,
+           "CREATE TABLE inverter_samples (ts_ms INTEGER PRIMARY KEY,ac_power_w REAL,ac_voltage_l1 REAL," &
+           "ac_voltage_l2 REAL,ac_voltage_l3 REAL,ac_current_a REAL,ac_freq_hz REAL,ac_va REAL,ac_var REAL," &
+           "ac_pf REAL,ac_energy_wh REAL,dc_power_w REAL,dc_voltage_v REAL,dc_current_a REAL,cabinet_temp_c REAL," &
+           "heatsink_temp_c REAL,op_state INTEGER,bat_soc_pct REAL,bat_power_w REAL,bat_voltage_v REAL," &
+           "bat_current_a REAL,bat_soh_pct REAL,bat_cycles INTEGER,bat_cell_v_min REAL,bat_cell_v_max REAL," &
+           "bat_status INTEGER,bat_alarm INTEGER,rtt_ms REAL);");
+         Ada_Sqlite_Thin.Exec (Raw_DB,
+           "CREATE TABLE mppt_samples (ts_ms INTEGER NOT NULL,string_id INTEGER NOT NULL,voltage_v REAL," &
+           "current_a REAL,power_w REAL,state INTEGER,PRIMARY KEY (ts_ms, string_id)) WITHOUT ROWID;");
+         Ada_Sqlite_Thin.Exec (Raw_DB,
+           "CREATE TABLE ksem_samples (ts_ms INTEGER PRIMARY KEY,total_power_w REAL,voltage_ln_v REAL," &
+           "voltage_ll_v REAL,total_current_a REAL,freq_hz REAL,total_va REAL,total_var REAL,total_pf REAL," &
+           "total_exp_wh REAL,total_imp_wh REAL,l1_power_w REAL,l2_power_w REAL,l3_power_w REAL," &
+           "l1_voltage_v REAL,l2_voltage_v REAL,l3_voltage_v REAL,l1_current_a REAL,l2_current_a REAL," &
+           "l3_current_a REAL,l1_pf REAL,l2_pf REAL,l3_pf REAL,rtt_ms REAL);");
+
+         for I in 1 .. 3 loop
+            declare
+               T_Img : constant String :=
+                 Ada.Strings.Fixed.Trim
+                   (Integer_64'Image (Base_Ts + Integer_64 (I) * 1000), Ada.Strings.Both);
+            begin
+               Ada_Sqlite_Thin.Exec (Raw_DB,
+                 "INSERT INTO inverter_samples (ts_ms,ac_power_w,dc_power_w) VALUES (" & T_Img & ",100,110);");
+               Ada_Sqlite_Thin.Exec (Raw_DB,
+                 "INSERT INTO mppt_samples (ts_ms,string_id,voltage_v,current_a,power_w,state) VALUES (" &
+                 T_Img & ",1,500,1,500,4);");
+               Ada_Sqlite_Thin.Exec (Raw_DB,
+                 "INSERT INTO mppt_samples (ts_ms,string_id,voltage_v,current_a,power_w,state) VALUES (" &
+                 T_Img & ",2,480,1,480,4);");
+               Ada_Sqlite_Thin.Exec (Raw_DB,
+                 "INSERT INTO ksem_samples (ts_ms,total_power_w) VALUES (" & T_Img & ",250);");
+            end;
+         end loop;
+         Ada_Sqlite_Thin.Exec (Raw_DB, "PRAGMA user_version = 1;");
+         Ada_Sqlite_Thin.Close (Raw_DB);
+
+         Monitor.Database.Initialize_Schema (Tmp_DB);
+
+         Ada_Sqlite_Thin.Open (Raw_DB, Tmp_DB, Busy_Timeout => 5000);
+         Assert (Ada_Sqlite_Thin.Get_Schema_User_Version (Raw_DB) = "2",
+                 "Migration updated PRAGMA user_version to 2");
+         Ada_Sqlite_Thin.Close (Raw_DB);
+
+         declare
+            S : constant DB_Stats := Monitor.Database.Get_DB_Stats (Tmp_DB);
+         begin
+            Assert (S.Inverter_Rows = 3 and then S.KSEM_Rows = 3 and then S.MPPT_Rows = 6,
+                    "Migration preserved all v1 rows (3/3/6)");
+         end;
+
+         --  Inserting a duplicate ts_ms after migration appends cleanly (4/4/8)
+         Monitor.Database.Open_Writer (W, Tmp_DB);
+         declare
+            Dup_I : constant Inverter_Sample_Array (1 .. 1) :=
+              [1 => (Ts_Ms        => Base_Ts + 1000,
+                     AC_Power_W   => 321.0,
+                     MPPT_Count   => 2,
+                     MPPT_Strings =>
+                       [1 => (1, 510.0, 1.0, 510.0, 4, True),
+                        2 => (2, 490.0, 1.0, 490.0, 4, True),
+                        others => <>],
+                     Valid        => True,
+                     others       => <>)];
+            Dup_K : constant KSEM_Sample_Array (1 .. 1) :=
+              [1 => (Ts_Ms => Base_Ts + 1000, Total_Power_W => 321.0,
+                     Valid => True, others => <>)];
+         begin
+            Monitor.Database.Flush_Batch (W, Dup_I, Dup_K);
+         end;
+         Monitor.Database.Close_Writer (W);
+
+         declare
+            S : constant DB_Stats := Monitor.Database.Get_DB_Stats (Tmp_DB);
+         begin
+            Assert (S.Inverter_Rows = 4 and then S.KSEM_Rows = 4 and then S.MPPT_Rows = 8,
+                    "Post-migration duplicate ts_ms appends cleanly (4/4/8)");
+         end;
+      end;
+
+      Cleanup_DB;
+   end Test_Clock_Jump_And_Migration;
+
    procedure Test_Simulator_End_To_End is
       Inv_Port  : constant Natural := 21502;
       KSEM_Port : constant Natural := 20502;
@@ -561,6 +756,7 @@ begin
    Put_Line ("=== kostal_monitor Integration Tests ===");
    Test_Database;
    Test_Database_Overflow;
+   Test_Clock_Jump_And_Migration;
    Test_PT1_Filter;
    Test_Simulator_End_To_End;
    New_Line;

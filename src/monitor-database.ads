@@ -32,8 +32,8 @@ package Monitor.Database is
      (H         : in out Writer_Handle;
       Cutoff_Ms : Monitor.Time.Timestamp_Ms);
 
-   --  Ring-buffer overflow eviction: keeps at most Max_Samples rows per table
-   --  (plus matching mppt_samples for evicted inverter timestamps). 0 = unlimited.
+   --  FIFO ring-buffer overflow eviction: keeps at most Max_Samples rows per table
+   --  ordered by surrogate id (plus matching mppt_samples by sample_id). 0 = unlimited.
    procedure Enforce_Max_Samples
      (H           : in out Writer_Handle;
       Max_Samples : Natural);

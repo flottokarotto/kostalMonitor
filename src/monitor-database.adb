@@ -104,32 +104,11 @@ package body Monitor.Database is
    -----------------------
 
    procedure Initialize_Schema (DB_Path : String) is
-      DB : DB_Descriptor := null;
-   begin
-      Open (DB, DB_Path, Busy_Timeout => 5000);
-      Exec (DB, "PRAGMA journal_mode = WAL;");
-      Exec (DB, "PRAGMA synchronous = NORMAL;");
-      Exec (DB, "PRAGMA temp_store = MEMORY;");
-      Exec (DB, "PRAGMA cache_size = -16000;");
-      Exec (DB, "PRAGMA foreign_keys = ON;");
+      DB  : DB_Descriptor := null;
 
-      Exec (DB,
-        "CREATE TABLE IF NOT EXISTS devices (" &
-        "  role TEXT PRIMARY KEY," &
-        "  host TEXT," &
-        "  port INTEGER," &
-        "  unit_id INTEGER," &
-        "  manufacturer TEXT," &
-        "  model TEXT," &
-        "  serial TEXT," &
-        "  firmware TEXT," &
-        "  models_csv TEXT," &
-        "  updated_ms INTEGER" &
-        ");");
-
-      Exec (DB,
-        "CREATE TABLE IF NOT EXISTS inverter_samples (" &
-        "  ts_ms INTEGER PRIMARY KEY," &
+      Inv_Cols_DDL : constant String :=
+        "  id INTEGER PRIMARY KEY," &
+        "  ts_ms INTEGER NOT NULL," &
         "  ac_power_w REAL," &
         "  ac_voltage_l1 REAL," &
         "  ac_voltage_l2 REAL," &
@@ -156,23 +135,21 @@ package body Monitor.Database is
         "  bat_cell_v_max REAL," &
         "  bat_status INTEGER," &
         "  bat_alarm INTEGER," &
-        "  rtt_ms REAL" &
-        ");");
+        "  rtt_ms REAL";
 
-      Exec (DB,
-        "CREATE TABLE IF NOT EXISTS mppt_samples (" &
+      MPPT_Cols_DDL : constant String :=
+        "  sample_id INTEGER NOT NULL," &
         "  ts_ms INTEGER NOT NULL," &
         "  string_id INTEGER NOT NULL," &
         "  voltage_v REAL," &
         "  current_a REAL," &
         "  power_w REAL," &
         "  state INTEGER," &
-        "  PRIMARY KEY (ts_ms, string_id)" &
-        ") WITHOUT ROWID;");
+        "  PRIMARY KEY (sample_id, string_id)";
 
-      Exec (DB,
-        "CREATE TABLE IF NOT EXISTS ksem_samples (" &
-        "  ts_ms INTEGER PRIMARY KEY," &
+      KSEM_Cols_DDL : constant String :=
+        "  id INTEGER PRIMARY KEY," &
+        "  ts_ms INTEGER NOT NULL," &
         "  total_power_w REAL," &
         "  voltage_ln_v REAL," &
         "  voltage_ll_v REAL," &
@@ -195,10 +172,95 @@ package body Monitor.Database is
         "  l1_pf REAL," &
         "  l2_pf REAL," &
         "  l3_pf REAL," &
-        "  rtt_ms REAL" &
+        "  rtt_ms REAL";
+
+      Inv_Col_Names : constant String :=
+        "ts_ms,ac_power_w,ac_voltage_l1,ac_voltage_l2,ac_voltage_l3," &
+        "ac_current_a,ac_freq_hz,ac_va,ac_var,ac_pf,ac_energy_wh," &
+        "dc_power_w,dc_voltage_v,dc_current_a,cabinet_temp_c,heatsink_temp_c," &
+        "op_state,bat_soc_pct,bat_power_w,bat_voltage_v,bat_current_a," &
+        "bat_soh_pct,bat_cycles,bat_cell_v_min,bat_cell_v_max,bat_status,bat_alarm,rtt_ms";
+
+      KSEM_Col_Names : constant String :=
+        "ts_ms,total_power_w,voltage_ln_v,voltage_ll_v,total_current_a," &
+        "freq_hz,total_va,total_var,total_pf,total_exp_wh,total_imp_wh," &
+        "l1_power_w,l2_power_w,l3_power_w,l1_voltage_v,l2_voltage_v,l3_voltage_v," &
+        "l1_current_a,l2_current_a,l3_current_a,l1_pf,l2_pf,l3_pf,rtt_ms";
+   begin
+      Open (DB, DB_Path, Busy_Timeout => 5000);
+      Exec (DB, "PRAGMA journal_mode = WAL;");
+      Exec (DB, "PRAGMA synchronous = NORMAL;");
+      Exec (DB, "PRAGMA temp_store = MEMORY;");
+      Exec (DB, "PRAGMA cache_size = -16000;");
+      Exec (DB, "PRAGMA foreign_keys = ON;");
+
+      Exec (DB,
+        "CREATE TABLE IF NOT EXISTS devices (" &
+        "  role TEXT PRIMARY KEY," &
+        "  host TEXT," &
+        "  port INTEGER," &
+        "  unit_id INTEGER," &
+        "  manufacturer TEXT," &
+        "  model TEXT," &
+        "  serial TEXT," &
+        "  firmware TEXT," &
+        "  models_csv TEXT," &
+        "  updated_ms INTEGER" &
         ");");
 
-      Exec (DB, "PRAGMA user_version = 1;");
+      if Get_Schema_User_Version (DB) = "1" then
+         Exec (DB, "BEGIN IMMEDIATE;");
+         begin
+            Exec (DB, "CREATE TABLE inverter_samples_v2 (" & Inv_Cols_DDL & ");");
+            Exec (DB,
+              "INSERT INTO inverter_samples_v2 (" & Inv_Col_Names & ") " &
+              "SELECT " & Inv_Col_Names & " FROM inverter_samples ORDER BY ts_ms ASC;");
+
+            Exec (DB, "CREATE TABLE mppt_samples_v2 (" & MPPT_Cols_DDL & ") WITHOUT ROWID;");
+            Exec (DB,
+              "INSERT INTO mppt_samples_v2 (sample_id,ts_ms,string_id,voltage_v,current_a,power_w,state) " &
+              "SELECT i.id,m.ts_ms,m.string_id,m.voltage_v,m.current_a,m.power_w,m.state " &
+              "FROM mppt_samples m JOIN inverter_samples_v2 i ON i.ts_ms = m.ts_ms " &
+              "ORDER BY i.id ASC, m.string_id ASC;");
+
+            Exec (DB, "CREATE TABLE ksem_samples_v2 (" & KSEM_Cols_DDL & ");");
+            Exec (DB,
+              "INSERT INTO ksem_samples_v2 (" & KSEM_Col_Names & ") " &
+              "SELECT " & KSEM_Col_Names & " FROM ksem_samples ORDER BY ts_ms ASC;");
+
+            Exec (DB, "DROP TABLE mppt_samples;");
+            Exec (DB, "DROP TABLE inverter_samples;");
+            Exec (DB, "DROP TABLE ksem_samples;");
+
+            Exec (DB, "ALTER TABLE inverter_samples_v2 RENAME TO inverter_samples;");
+            Exec (DB, "ALTER TABLE mppt_samples_v2 RENAME TO mppt_samples;");
+            Exec (DB, "ALTER TABLE ksem_samples_v2 RENAME TO ksem_samples;");
+
+            Exec (DB, "CREATE INDEX IF NOT EXISTS idx_inverter_ts ON inverter_samples (ts_ms);");
+            Exec (DB, "CREATE INDEX IF NOT EXISTS idx_mppt_ts ON mppt_samples (ts_ms, string_id);");
+            Exec (DB, "CREATE INDEX IF NOT EXISTS idx_ksem_ts ON ksem_samples (ts_ms);");
+            Exec (DB, "PRAGMA user_version = 2;");
+            Exec (DB, "COMMIT;");
+         exception
+            when others =>
+               begin
+                  Exec (DB, "ROLLBACK;");
+               exception
+                  when others =>
+                     null;
+               end;
+               raise;
+         end;
+      else
+         Exec (DB, "CREATE TABLE IF NOT EXISTS inverter_samples (" & Inv_Cols_DDL & ");");
+         Exec (DB, "CREATE TABLE IF NOT EXISTS mppt_samples (" & MPPT_Cols_DDL & ") WITHOUT ROWID;");
+         Exec (DB, "CREATE TABLE IF NOT EXISTS ksem_samples (" & KSEM_Cols_DDL & ");");
+         Exec (DB, "CREATE INDEX IF NOT EXISTS idx_inverter_ts ON inverter_samples (ts_ms);");
+         Exec (DB, "CREATE INDEX IF NOT EXISTS idx_mppt_ts ON mppt_samples (ts_ms, string_id);");
+         Exec (DB, "CREATE INDEX IF NOT EXISTS idx_ksem_ts ON ksem_samples (ts_ms);");
+         Exec (DB, "PRAGMA user_version = 2;");
+      end if;
+
       Close (DB);
    exception
       when others =>
@@ -236,18 +298,30 @@ package body Monitor.Database is
 
       Prepare
         (H.DB,
-         "INSERT OR REPLACE INTO inverter_samples VALUES (" &
+         "INSERT INTO inverter_samples (" &
+         "ts_ms,ac_power_w,ac_voltage_l1,ac_voltage_l2,ac_voltage_l3," &
+         "ac_current_a,ac_freq_hz,ac_va,ac_var,ac_pf,ac_energy_wh," &
+         "dc_power_w,dc_voltage_v,dc_current_a,cabinet_temp_c,heatsink_temp_c," &
+         "op_state,bat_soc_pct,bat_power_w,bat_voltage_v,bat_current_a," &
+         "bat_soh_pct,bat_cycles,bat_cell_v_min,bat_cell_v_max,bat_status,bat_alarm,rtt_ms" &
+         ") VALUES (" &
          "?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);",
          H.Stmt_Inv);
 
       Prepare
         (H.DB,
-         "INSERT OR REPLACE INTO mppt_samples VALUES (?,?,?,?,?,?);",
+         "INSERT INTO mppt_samples (sample_id,ts_ms,string_id,voltage_v,current_a,power_w,state) " &
+         "VALUES (?,?,?,?,?,?,?);",
          H.Stmt_MPPT);
 
       Prepare
         (H.DB,
-         "INSERT OR REPLACE INTO ksem_samples VALUES (" &
+         "INSERT INTO ksem_samples (" &
+         "ts_ms,total_power_w,voltage_ln_v,voltage_ll_v,total_current_a," &
+         "freq_hz,total_va,total_var,total_pf,total_exp_wh,total_imp_wh," &
+         "l1_power_w,l2_power_w,l3_power_w,l1_voltage_v,l2_voltage_v,l3_voltage_v," &
+         "l1_current_a,l2_current_a,l3_current_a,l1_pf,l2_pf,l3_pf,rtt_ms" &
+         ") VALUES (" &
          "?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);",
          H.Stmt_KSEM);
 
@@ -370,19 +444,24 @@ package body Monitor.Database is
                Dummy := Step (H.Stmt_Inv);
                Inv_Add := Inv_Add + 1;
 
-               for I in 1 .. Natural'Min (S.MPPT_Count, Max_MPPT_Strings) loop
-                  if S.MPPT_Strings (I).Valid then
-                     Reset (H.Stmt_MPPT);
-                     Clear_Bindings (H.Stmt_MPPT);
-                     Bind (H.Stmt_MPPT, 1, S.Ts_Ms);
-                     Bind (H.Stmt_MPPT, 2, S.MPPT_Strings (I).String_ID);
-                     Bind_Opt_Float (H.Stmt_MPPT, 3, S.MPPT_Strings (I).Voltage_V);
-                     Bind_Opt_Float (H.Stmt_MPPT, 4, S.MPPT_Strings (I).Current_A);
-                     Bind_Opt_Float (H.Stmt_MPPT, 5, S.MPPT_Strings (I).Power_W);
-                     Bind (H.Stmt_MPPT, 6, S.MPPT_Strings (I).State);
-                     Dummy := Step (H.Stmt_MPPT);
-                  end if;
-               end loop;
+               declare
+                  Sample_Id : constant Integer_64 := Last_Insert_Rowid (H.DB);
+               begin
+                  for I in 1 .. Natural'Min (S.MPPT_Count, Max_MPPT_Strings) loop
+                     if S.MPPT_Strings (I).Valid then
+                        Reset (H.Stmt_MPPT);
+                        Clear_Bindings (H.Stmt_MPPT);
+                        Bind (H.Stmt_MPPT, 1, Sample_Id);
+                        Bind (H.Stmt_MPPT, 2, S.Ts_Ms);
+                        Bind (H.Stmt_MPPT, 3, S.MPPT_Strings (I).String_ID);
+                        Bind_Opt_Float (H.Stmt_MPPT, 4, S.MPPT_Strings (I).Voltage_V);
+                        Bind_Opt_Float (H.Stmt_MPPT, 5, S.MPPT_Strings (I).Current_A);
+                        Bind_Opt_Float (H.Stmt_MPPT, 6, S.MPPT_Strings (I).Power_W);
+                        Bind (H.Stmt_MPPT, 7, S.MPPT_Strings (I).State);
+                        Dummy := Step (H.Stmt_MPPT);
+                     end if;
+                  end loop;
+               end;
             end if;
          end loop;
 
@@ -557,16 +636,16 @@ package body Monitor.Database is
 
       Trim_Table
         (Count_SQL  => "SELECT COUNT(*) FROM inverter_samples;",
-         Cutoff_SQL => "SELECT ts_ms FROM inverter_samples ORDER BY ts_ms ASC LIMIT 1 OFFSET ?;",
-         Del_SQL_1  => "DELETE FROM mppt_samples WHERE ts_ms <= ?;",
-         Del_SQL_2  => "DELETE FROM inverter_samples WHERE ts_ms <= ?;",
+         Cutoff_SQL => "SELECT id FROM inverter_samples ORDER BY id ASC LIMIT 1 OFFSET ?;",
+         Del_SQL_1  => "DELETE FROM mppt_samples WHERE sample_id <= ?;",
+         Del_SQL_2  => "DELETE FROM inverter_samples WHERE id <= ?;",
          Cached     => H.Inv_Rows);
 
       Trim_Table
         (Count_SQL  => "SELECT COUNT(*) FROM ksem_samples;",
-         Cutoff_SQL => "SELECT ts_ms FROM ksem_samples ORDER BY ts_ms ASC LIMIT 1 OFFSET ?;",
+         Cutoff_SQL => "SELECT id FROM ksem_samples ORDER BY id ASC LIMIT 1 OFFSET ?;",
          Del_SQL_1  => "",
-         Del_SQL_2  => "DELETE FROM ksem_samples WHERE ts_ms <= ?;",
+         Del_SQL_2  => "DELETE FROM ksem_samples WHERE id <= ?;",
          Cached     => H.KSEM_Rows);
    end Enforce_Max_Samples;
 
@@ -1155,7 +1234,7 @@ package body Monitor.Database is
                "dc_power_w,dc_voltage_v,dc_current_a,cabinet_temp_c,heatsink_temp_c," &
                "op_state,bat_soc_pct,bat_power_w,bat_voltage_v,bat_current_a," &
                "bat_soh_pct,bat_cycles,bat_cell_v_min,bat_cell_v_max,bat_status,bat_alarm,rtt_ms " &
-               "FROM inverter_samples WHERE ts_ms BETWEEN ? AND ? ORDER BY ts_ms ASC;",
+               "FROM inverter_samples WHERE ts_ms BETWEEN ? AND ? ORDER BY ts_ms ASC, id ASC;",
                Stmt);
          when Table_KSEM =>
             Prepare
@@ -1164,13 +1243,13 @@ package body Monitor.Database is
                "freq_hz,total_va,total_var,total_pf,total_exp_wh,total_imp_wh," &
                "l1_power_w,l2_power_w,l3_power_w,l1_voltage_v,l2_voltage_v,l3_voltage_v," &
                "l1_current_a,l2_current_a,l3_current_a,l1_pf,l2_pf,l3_pf,rtt_ms " &
-               "FROM ksem_samples WHERE ts_ms BETWEEN ? AND ? ORDER BY ts_ms ASC;",
+               "FROM ksem_samples WHERE ts_ms BETWEEN ? AND ? ORDER BY ts_ms ASC, id ASC;",
                Stmt);
          when Table_MPPT =>
             Prepare
               (DB,
                "SELECT ts_ms,string_id,voltage_v,current_a,power_w,state " &
-               "FROM mppt_samples WHERE ts_ms BETWEEN ? AND ? ORDER BY ts_ms ASC, string_id ASC;",
+               "FROM mppt_samples WHERE ts_ms BETWEEN ? AND ? ORDER BY ts_ms ASC, sample_id ASC, string_id ASC;",
                Stmt);
       end case;
 

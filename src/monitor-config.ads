@@ -34,7 +34,7 @@ package Monitor.Config is
       DB_Path              : Unbounded_String := To_Unbounded_String ("kostal_monitor.db");
       Flush_Interval_Ms    : Positive := 1000;
       Retention_Days       : Natural := 0;
-      Max_Samples          : Natural := 2_300_000;
+      Max_Samples             : Natural := 2_000_000;
 
       HTTP_Host            : Unbounded_String := To_Unbounded_String ("0.0.0.0");
       HTTP_Port            : Positive := 8080;
