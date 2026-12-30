@@ -263,7 +263,7 @@ package body Monitor.Config is
       Put_Line ("  --db <path>                  SQLite database path (default: kostal_monitor.db)");
       Put_Line ("  --flush-ms <ms>              SQLite batch flush interval (default: 1000)");
       Put_Line ("  --retention-days <days>      Delete rows older than N days (0 = unlimited)");
-      Put_Line ("  --max-samples <n>            Max rows per table before ring-buffer eviction (0 = unlimited, default: 1000000)");
+      Put_Line ("  --max-samples <n>            Max rows per table before ring-buffer eviction (0 = unlimited, default: 2300000)");
       Put_Line ("  --http-host <ip>             HTTP bind address (default: 0.0.0.0)");
       Put_Line ("  --http-port <port>           HTTP server port (default: 8080)");
       Put_Line ("  --web-root <dir>             Static React bundle directory (default: web/dist)");
