@@ -11,7 +11,7 @@ import {
 } from 'recharts';
 import { Activity, Zap } from 'lucide-react';
 import type { KsemPhasesResponse, LiveSnapshot } from '../api';
-import { fmtKWh, fmtNum, fmtPower, fmtTimeAxis, fmtTimestampFull } from '../format';
+import { avgLineToLineVoltage, fmtKWh, fmtNum, fmtPower, fmtPowerFactor, fmtTimeAxis, fmtTimestampFull } from '../format';
 import { useI18n } from '../i18n';
 import { PhasorDiagram } from './PhasorDiagram';
 
@@ -42,7 +42,7 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
             </div>
             <div className="kpi-value">{fmtPower(c.data.power_w)}</div>
             <div className="kpi-sub">
-              {fmtNum(c.data.voltage_v, 1, 'V')} · {fmtNum(c.data.current_a, 2, 'A')} · cos φ {fmtNum(c.data.pf, 3)}
+              {fmtNum(c.data.voltage_v, 1, 'V')} · {fmtNum(c.data.current_a, 2, 'A')} · cos φ {fmtPowerFactor(c.data.pf, c.data.power_w, c.data.va ?? 0, c.data.var ?? 0, Math.abs(c.data.current_a), t.inductive, t.capacitive)}
             </div>
           </div>
         ))}
@@ -103,7 +103,7 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
         <div className="panel col-6">
           <div className="panel-header">
             <h2 className="panel-title">{t.phaseVoltageTitle}</h2>
-            <span className="panel-meta">L-L Ø {fmtNum(k.voltage_ll_v, 1, 'V')}</span>
+            <span className="panel-meta">L-L Ø {fmtNum(avgLineToLineVoltage(k.voltage_ll_v, k.l1.voltage_v, k.l2.voltage_v, k.l3.voltage_v), 1, 'V')}</span>
           </div>
           <div className="chart-box">
             <ResponsiveContainer width="100%" height="100%">
@@ -176,7 +176,7 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
             <div className="kv-item"><div className="kv-label">{t.totalRealPower}</div><div className="kv-val">{fmtPower(k.total_power_w)}</div></div>
             <div className="kv-item"><div className="kv-label">{t.apparentPower}</div><div className="kv-val">{fmtNum(k.total_va, 0, 'VA')}</div></div>
             <div className="kv-item"><div className="kv-label">{t.reactivePower}</div><div className="kv-val">{fmtNum(k.total_var, 0, 'var')}</div></div>
-            <div className="kv-item"><div className="kv-label">{t.powerFactorCosPhi}</div><div className="kv-val">{fmtNum(k.total_pf, 3)}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.powerFactorCosPhi}</div><div className="kv-val">{fmtPowerFactor(k.total_pf, k.total_power_w, k.total_va, k.total_var, Math.max(Math.abs(k.l1.current_a), Math.abs(k.l2.current_a), Math.abs(k.l3.current_a)), t.inductive, t.capacitive)}</div></div>
           </div>
         </div>
       </div>

@@ -14,7 +14,7 @@ import {
 } from 'recharts';
 import { BatteryCharging, Home, Sun, TrendingUp, Zap } from 'lucide-react';
 import type { EnergySummaryResponse, HistoryResponse, LiveSnapshot } from '../api';
-import { fmtNum, fmtPower, fmtTimeAxis, fmtTimestampFull } from '../format';
+import { fmtNum, fmtPower, fmtPowerFactor, fmtTimeAxis, fmtTimestampFull } from '../format';
 import { useI18n } from '../i18n';
 import { EnergyFlow } from './EnergyFlow';
 
@@ -77,7 +77,7 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
             {fmtPower(Math.abs(gridW))}
           </div>
           <div className="kpi-sub">
-            {fmtNum(live.ksem.freq_hz, 3, 'Hz')} · cos φ {fmtNum(live.ksem.total_pf, 3)}
+            {fmtNum(live.ksem.freq_hz, 3, 'Hz')} · cos φ {fmtPowerFactor(live.ksem.total_pf, live.ksem.total_power_w, live.ksem.total_va, live.ksem.total_var, Math.max(Math.abs(live.ksem.l1.current_a), Math.abs(live.ksem.l2.current_a), Math.abs(live.ksem.l3.current_a)), t.inductive, t.capacitive)}
           </div>
         </div>
 

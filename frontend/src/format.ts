@@ -19,6 +19,68 @@ export function fmtNum(val: number | null | undefined, digits = 1, unit = ''): s
   return unit ? `${val.toFixed(digits)} ${unit}` : val.toFixed(digits);
 }
 
+export function effectivePowerFactor(
+  reportedPf: number,
+  realW: number,
+  apparentVA: number,
+  reactiveVAR: number,
+  maxCurrentA: number
+): number | null {
+  if (Math.abs(apparentVA) < 1 && Math.abs(realW) < 1 && maxCurrentA < 0.02) {
+    return null;
+  }
+  const derivedS = Math.hypot(realW, reactiveVAR);
+  const baseS = Math.abs(apparentVA) > 1 ? Math.abs(apparentVA) : derivedS;
+  const derivedPf = baseS > 1 ? Math.min(1, Math.abs(realW) / baseS) : null;
+
+  if (Number.isFinite(reportedPf) && Math.abs(reportedPf) > 0) {
+    if (
+      derivedPf !== null &&
+      Math.abs(reportedPf) > 0.995 &&
+      Math.abs(reactiveVAR) > 20 &&
+      Math.abs(Math.abs(reportedPf) - derivedPf) > 0.02
+    ) {
+      return derivedPf;
+    }
+    return Math.min(1, Math.abs(reportedPf));
+  }
+  return derivedPf;
+}
+
+export function fmtPowerFactor(
+  reportedPf: number,
+  realW: number,
+  apparentVA: number,
+  reactiveVAR: number,
+  maxCurrentA: number,
+  indLabel: string,
+  capLabel: string
+): string {
+  const pf = effectivePowerFactor(reportedPf, realW, apparentVA, reactiveVAR, maxCurrentA);
+  if (pf === null) return '—';
+  const num = pf.toFixed(3);
+  if (Math.abs(reactiveVAR) > 10 && pf < 0.998) {
+    return `${num} ${reactiveVAR > 0 ? indLabel : capLabel}`;
+  }
+  return num;
+}
+
+export function avgLineToLineVoltage(
+  reportedLL: number,
+  v1: number,
+  v2: number,
+  v3: number
+): number {
+  if (Number.isFinite(reportedLL) && reportedLL > 10) return reportedLL;
+  const pair = (a: number, b: number): number =>
+    Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0
+      ? Math.sqrt(a * a + b * b + a * b)
+      : 0;
+  const values = [pair(v1, v2), pair(v2, v3), pair(v3, v1)].filter((v) => v > 0);
+  if (values.length === 0) return 0;
+  return values.reduce((acc, v) => acc + v, 0) / values.length;
+}
+
 export function fmtKWh(wh: number | null | undefined, digits = 2): string {
   if (wh === null || wh === undefined || !Number.isFinite(wh)) return '—';
   return `${(wh / 1000).toFixed(digits)} kWh`;

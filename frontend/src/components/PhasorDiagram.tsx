@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { fmtPowerFactor } from '../format';
 import { useI18n } from '../i18n';
 
 export interface PhasorPhaseInput {
@@ -309,7 +310,7 @@ export function PhasorDiagram({
           <div className="phasor-row"><span>{t.apparentPower}:</span><strong>{fmtKVA(apparentVA)}</strong></div>
           <div className="phasor-row"><span>{t.realPower}:</span><strong>{fmtKW(realW)}</strong></div>
           <div className="phasor-row"><span>{t.reactivePower}:</span><strong>{fmtKVAR(reactiveVAR)}</strong></div>
-          <div className="phasor-row"><span>{t.powerFactor}:</span><strong>{powerFactor.toFixed(3)}</strong></div>
+          <div className="phasor-row"><span>{t.powerFactor}:</span><strong>{fmtPowerFactor(powerFactor, realW, apparentVA, reactiveVAR, maxI, t.inductive, t.capacitive)}</strong></div>
           <div className="phasor-row phasor-sep"><span>{t.frequency}:</span><strong>{frequencyHz.toFixed(2)} Hz</strong></div>
 
           <div className="phasor-row"><span>{t.voltage} L1–L2:</span><strong>{v12.toFixed(0)} V</strong></div>

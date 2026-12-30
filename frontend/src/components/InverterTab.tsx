@@ -10,7 +10,7 @@ import {
 } from 'recharts';
 import { Sun, Thermometer } from 'lucide-react';
 import type { LiveSnapshot, MpptHistoryResponse } from '../api';
-import { fmtKWh, fmtNum, fmtPower, fmtTimeAxis, fmtTimestampFull, inverterStateLabel } from '../format';
+import { fmtKWh, fmtNum, fmtPower, fmtPowerFactor, fmtTimeAxis, fmtTimestampFull, inverterStateLabel } from '../format';
 import { useI18n } from '../i18n';
 import { PhasorDiagram } from './PhasorDiagram';
 
@@ -58,7 +58,7 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
           <div className="kpi-head"><span>{t.acOutputPower}</span></div>
           <div className="kpi-value">{fmtPower(inv.ac_power_w)}</div>
           <div className="kpi-sub">
-            {fmtNum(inv.ac_freq_hz, 3, 'Hz')} · cos φ {fmtNum(inv.ac_pf, 3)}
+            {fmtNum(inv.ac_freq_hz, 3, 'Hz')} · cos φ {fmtPowerFactor(inv.ac_pf, inv.ac_power_w, inv.ac_va, inv.ac_var, Math.max(Math.abs(inv.ac_current_a), Math.abs(inv.ac_current_l1_a), Math.abs(inv.ac_current_l2_a), Math.abs(inv.ac_current_l3_a)), t.inductive, t.capacitive)}
           </div>
         </div>
 

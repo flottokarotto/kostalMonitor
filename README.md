@@ -245,6 +245,17 @@ Every incoming **unfiltered, undecimated** sample is evaluated by `src/monitor-e
 
 Discrete events (`inverter_fault` on SunSpec `Op_State = 7`, `battery_alarm` on Model 802 alarm, and `device_offline` on connection loss) are always logged with severity `critical`.
 
+## Hardware & SunSpec Measurement Notes
+
+Observed on real **KOSTAL Smart Energy Meter G2** (`Model 203`) and **PLENTICORE plus10** (`Model 103`) hardware:
+
+- **Grid frequency offset between KSEM and PLENTICORE**: Both devices measure frequency against their own internal oscillator. A constant offset of ~15–20 mHz (~300–400 ppm) is typical due to crystal tolerance and inverter thermal drift (well within VDE-AR-N 4105 accuracy limits). The KSEM's dedicated energy-metering IC stays much closer to the long-term 50.000 Hz European grid average and is therefore used as the primary reference for frequency events. In the SQLite history, the two curves can also diverge dynamically because the default PT1 filter time constants differ (`τ = 2 s` for KSEM vs `τ = 5 s` for the inverter).
+- **KSEM apparent power ($S_1 < U \cdot I$) and capacitive nighttime reactive power**: Per-phase currents `AphA/B/C` are measured as **True-RMS** (including harmonics from switched-mode power supplies, LEDs, and IT loads), whereas `VA` and `PF` in SunSpec Model 203 report the fundamental vector apparent power $S_1 = \sqrt{P^2 + Q^2}$ and displacement factor $\cos\varphi = P / S_1$ **without** distortion power $D$. At low evening/nighttime base loads, SMPS EMI input capacitors together with the inverter's AC EMC/LCL filter capacitors (connected even when `Op_State = OFF`) produce a noticeably capacitive (negative) reactive power $Q$.
+- **KSEM line-to-line voltages unimplemented**: The KSEM returns `0x8000` (*not implemented*) for `PPV` and `PhVphAB/BC/CA`. The dashboard derives line-to-line voltages from the measured phase-to-neutral voltages assuming a 120° balanced grid via $U_{ab} = \sqrt{U_a^2 + U_b^2 + U_a U_b}$.
+- **PLENTICORE Model 103 firmware quirks**:
+  - In `OFF` state (`W = 0`, `VA = 0`), the inverter firmware can report a bogus non-zero reactive power register (`0x69A1 = 27041 var`). `Monitor.Modbus_Kostal.Sanitize_Sample` clamps `AC_VAR` to `0` whenever `|Q| > max(|S|, |P|) · 1.25 + 100`.
+  - The inverter also reports a hardcoded `PF = 1.000` (`1000 × 10⁻³`) both when idle and during periods with real reactive power. The UI renders `—` when current and power are zero, and falls back to $|P| / S$ whenever a reported `PF ≈ 1.000` contradicts `|Q| > 20 var`.
+
 ## Database Schema (SQLite)
 
 The database runs in **WAL mode** with schema version `PRAGMA user_version = 3` (automatically migrated in place from `v1`/`v2` on startup):
