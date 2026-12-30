@@ -183,9 +183,9 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
 
         <div className="col-12">
           <PhasorDiagram
-            title="Status: Wechselrichter (AC-Ausgang)"
+            title="Zeigerdiagramm Wechselrichter (AC)"
             subtitle="Spannungs- & Stromzeiger aus SunSpec Model 103"
-            statusLabel={live.stats.inverter.connected ? 'Operational' : 'Offline'}
+            connected={live.stats.inverter.connected}
             apparentVA={inv.ac_va}
             realW={inv.ac_power_w}
             reactiveVAR={inv.ac_var}

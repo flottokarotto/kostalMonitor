@@ -49,9 +49,9 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
       <div className="panel-grid">
         <div className="col-12">
           <PhasorDiagram
-            title="Status: Netz (KSEM G2)"
-            subtitle="Exakte 4-Quadranten-Phasenwinkel aus P & Q je Außenleiter"
-            statusLabel={live.stats.ksem.connected ? 'Operational' : 'Offline'}
+            title="Zeigerdiagramm Netz (KSEM)"
+            subtitle="4-Quadranten-Phasenwinkel aus P & Q je Außenleiter"
+            connected={live.stats.ksem.connected}
             apparentVA={k.total_va}
             realW={k.total_power_w}
             reactiveVAR={k.total_var}

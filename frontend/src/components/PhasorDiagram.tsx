@@ -12,14 +12,13 @@ export interface PhasorPhaseInput {
 interface PhasorDiagramProps {
   title: string;
   subtitle?: string;
-  statusLabel: string;
+  connected: boolean;
   apparentVA: number;
   realW: number;
   reactiveVAR: number;
   powerFactor: number;
   frequencyHz: number;
   phases: [PhasorPhaseInput, PhasorPhaseInput, PhasorPhaseInput];
-  lightHmi?: boolean;
 }
 
 const V_FULL_SCALE = 260; // V L-N (230 V ≈ 88% of outer ring)
@@ -71,14 +70,13 @@ function fmtKVAR(v: number): string {
 export function PhasorDiagram({
   title,
   subtitle,
-  statusLabel,
+  connected,
   apparentVA,
   realW,
   reactiveVAR,
   powerFactor,
   frequencyHz,
   phases,
-  lightHmi = false,
 }: PhasorDiagramProps) {
   const uid = useId().replace(/:/g, '');
   const vMarkerId = `ph-v-${uid}`;
@@ -88,11 +86,11 @@ export function PhasorDiagram({
   const cy = 160;
   const outerR = 112;
 
-  const vColor = lightHmi ? '#0b66c3' : '#38bdf8';
-  const iColor = lightHmi ? '#c81e1e' : '#f87171';
-  const gridColor = lightHmi ? 'rgba(30, 41, 59, 0.22)' : 'rgba(148, 163, 184, 0.2)';
-  const ringStrong = lightHmi ? 'rgba(30, 41, 59, 0.36)' : 'rgba(148, 163, 184, 0.35)';
-  const axisLabelColor = lightHmi ? '#475569' : '#64748b';
+  const vColor = '#38bdf8';
+  const iColor = '#f87171';
+  const gridColor = 'rgba(148, 163, 184, 0.2)';
+  const ringStrong = 'rgba(148, 163, 184, 0.35)';
+  const axisLabelColor = '#64748b';
 
   const maxI = Math.max(...phases.map((p) => Math.abs(p.currentA)), 0);
   const iScale = pickCurrentScale(maxI);
@@ -165,13 +163,15 @@ export function PhasorDiagram({
   const sweepFlag = l1.phiDeg > 0 ? 1 : 0;
 
   return (
-    <div className={`phasor-card ${lightHmi ? 'piller-light' : ''}`}>
-      <div className="phasor-header">
+    <div className="panel phasor-card">
+      <div className="panel-header">
         <div>
-          <div className="phasor-title">{title}</div>
+          <h2 className="panel-title">{title}</h2>
           {subtitle && <div className="phasor-sub">{subtitle}</div>}
         </div>
-        <span className="phasor-status-badge">{statusLabel}</span>
+        <span className={`badge ${connected ? 'ok' : 'err'}`}>
+          {connected ? 'Verbunden' : 'Offline'}
+        </span>
       </div>
 
       <div className="phasor-body">
@@ -305,7 +305,7 @@ export function PhasorDiagram({
               )
             ))}
 
-            <circle cx={cx} cy={cy} r="3.2" fill={lightHmi ? '#0f172a' : '#f1f5f9'} />
+            <circle cx={cx} cy={cy} r="3.2" fill="#f1f5f9" />
           </svg>
           <div className="phasor-legend">
             <span><i style={{ background: vColor }} /> U-Skala: {V_FULL_SCALE} V</span>
@@ -313,7 +313,6 @@ export function PhasorDiagram({
           </div>
         </div>
 
-        {/* Piller UB-V style tabular readout */}
         <div className="phasor-table">
           <div className="phasor-row"><span>Scheinleistung:</span><strong>{fmtKVA(apparentVA)}</strong></div>
           <div className="phasor-row"><span>Wirkleistung:</span><strong>{fmtKW(realW)}</strong></div>

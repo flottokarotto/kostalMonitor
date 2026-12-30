@@ -23,7 +23,7 @@ const REFRESH_OPTIONS = [
 
 const TABS: Array<{ id: TabId; label: string; Icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Übersicht', Icon: LayoutDashboard },
-  { id: 'phasor', label: 'Phasor (HMI)', Icon: Compass },
+  { id: 'phasor', label: 'Phasor', Icon: Compass },
   { id: 'inverter', label: 'Wechselrichter', Icon: Sun },
   { id: 'ksem', label: 'KSEM / Netz', Icon: Zap },
   { id: 'battery', label: 'Batterie', Icon: BatteryCharging },
