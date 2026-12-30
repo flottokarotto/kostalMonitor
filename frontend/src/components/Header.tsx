@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, BatteryCharging, Compass, Cpu, Gauge, LayoutDashboard, RefreshCw, Sun, Zap } from 'lucide-react';
+import { AlertTriangle, BatteryCharging, Compass, Cpu, Gauge, LayoutDashboard, RefreshCw, Sun, Zap } from 'lucide-react';
 import type { LiveSnapshot, WsConnectionState } from '../api';
 import { TIME_RANGES } from '../format';
 import { useI18n } from '../i18n';
@@ -55,8 +55,24 @@ export function Header({
     <>
       <header className="topbar">
         <div className="brand">
-          <div className="brand-icon">
-            <Activity size={20} strokeWidth={2.5} />
+          <div className="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="28" height="28">
+              <circle cx="16" cy="16" r="11" fill="none" stroke="rgba(148,163,184,0.24)" strokeWidth="1" />
+              <circle cx="16" cy="16" r="5.5" fill="none" stroke="rgba(148,163,184,0.16)" strokeWidth="0.9" />
+              <g>
+                <line x1="16" y1="16" x2="23.8" y2="16" stroke="#f59e0b" strokeWidth="2.1" strokeLinecap="round" />
+                <polygon points="27.2,16 22.8,13.6 22.8,18.4" fill="#f59e0b" />
+              </g>
+              <g transform="rotate(120 16 16)">
+                <line x1="16" y1="16" x2="23.8" y2="16" stroke="#38bdf8" strokeWidth="2.1" strokeLinecap="round" />
+                <polygon points="27.2,16 22.8,13.6 22.8,18.4" fill="#38bdf8" />
+              </g>
+              <g transform="rotate(-120 16 16)">
+                <line x1="16" y1="16" x2="23.8" y2="16" stroke="#a78bfa" strokeWidth="2.1" strokeLinecap="round" />
+                <polygon points="27.2,16 22.8,13.6 22.8,18.4" fill="#a78bfa" />
+              </g>
+              <circle cx="16" cy="16" r="1.9" fill="#f1f5f9" />
+            </svg>
           </div>
           <div>
             <h1>KostalMonitor</h1>

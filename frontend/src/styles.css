@@ -71,9 +71,9 @@ html, body {
   border-radius: 10px;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #f59e0b, #ea580c);
-  color: #0b1120;
-  box-shadow: 0 0 22px rgba(245, 158, 11, 0.35);
+  background: linear-gradient(145deg, #16223a, #0b1120);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.16);
 }
 
 .brand h1 {
