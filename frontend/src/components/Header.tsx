@@ -51,9 +51,6 @@ export function Header({
           </div>
           <div>
             <h1>KostalMonitor</h1>
-            <div className="brand-sub">
-              Hochauflösende SunSpec-Telemetrie · Ada AWS + SQLite
-            </div>
           </div>
         </div>
 
