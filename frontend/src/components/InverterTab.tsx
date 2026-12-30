@@ -1,0 +1,199 @@
+import {
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { Sun, Thermometer } from 'lucide-react';
+import type { LiveSnapshot, MpptHistoryResponse } from '../api';
+import { fmtKWh, fmtNum, fmtPower, fmtTimeAxis, fmtTimestampFull, inverterStateLabel } from '../format';
+
+interface InverterTabProps {
+  live: LiveSnapshot;
+  mpptHistory: MpptHistoryResponse | null;
+  rangeMs: number;
+}
+
+const STRING_COLORS = ['#f59e0b', '#38bdf8', '#a78bfa', '#34d399'];
+
+export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
+  const inv = live.inverter;
+
+  // Merge per-string series by timestamp
+  const stringIds = Object.keys(mpptHistory?.strings ?? {}).sort();
+  const mergedMap = new Map<number, Record<string, number | null>>();
+  for (const sid of stringIds) {
+    for (const pt of mpptHistory?.strings[sid] ?? []) {
+      const existing = mergedMap.get(pt.ts_ms) ?? { ts_ms: pt.ts_ms };
+      existing[`p_${sid}`] = pt.power_w;
+      existing[`v_${sid}`] = pt.voltage_v;
+      mergedMap.set(pt.ts_ms, existing);
+    }
+  }
+  const mergedData = Array.from(mergedMap.values()).sort(
+    (a, b) => Number(a.ts_ms) - Number(b.ts_ms)
+  );
+
+  return (
+    <>
+      <section className="kpi-grid">
+        <div className="kpi-card" style={{ ['--accent' as string]: 'var(--solar)' }}>
+          <div className="kpi-head">
+            <span>DC-Eingangsleistung</span>
+            <Sun size={16} color="var(--solar)" />
+          </div>
+          <div className="kpi-value">{fmtPower(inv.dc_power_w)}</div>
+          <div className="kpi-sub">
+            {fmtNum(inv.dc_voltage_v, 1, 'V')} · {fmtNum(inv.dc_current_a, 2, 'A')}
+          </div>
+        </div>
+
+        <div className="kpi-card" style={{ ['--accent' as string]: '#38bdf8' }}>
+          <div className="kpi-head"><span>AC-Ausgangsleistung</span></div>
+          <div className="kpi-value">{fmtPower(inv.ac_power_w)}</div>
+          <div className="kpi-sub">
+            {fmtNum(inv.ac_freq_hz, 3, 'Hz')} · cos φ {fmtNum(inv.ac_pf, 3)}
+          </div>
+        </div>
+
+        <div className="kpi-card" style={{ ['--accent' as string]: '#34d399' }}>
+          <div className="kpi-head"><span>Wirkungsgrad &amp; Status</span></div>
+          <div className="kpi-value">{fmtNum(live.derived.efficiency_pct, 1, '%')}</div>
+          <div className="kpi-sub">{inverterStateLabel(inv.op_state)}</div>
+        </div>
+
+        <div className="kpi-card" style={{ ['--accent' as string]: '#fb7185' }}>
+          <div className="kpi-head">
+            <span>Temperatur</span>
+            <Thermometer size={16} color="#fb7185" />
+          </div>
+          <div className="kpi-value">{fmtNum(inv.cabinet_temp_c, 1, '°C')}</div>
+          <div className="kpi-sub">Kühlkörper: {fmtNum(inv.heatsink_temp_c, 1, '°C')}</div>
+        </div>
+      </section>
+
+      <div className="phase-grid">
+        {inv.mppt.map((s, idx) => (
+          <div
+            key={s.id}
+            className="kpi-card"
+            style={{ ['--accent' as string]: STRING_COLORS[idx % STRING_COLORS.length] }}
+          >
+            <div className="kpi-head">
+              <span>MPPT String {s.id}</span>
+              <span className="badge ok">Aktiv</span>
+            </div>
+            <div className="kpi-value">{fmtPower(s.power_w)}</div>
+            <div className="kpi-sub">
+              {fmtNum(s.voltage_v, 1, 'V')} · {fmtNum(s.current_a, 2, 'A')}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="panel-grid">
+        <div className="panel col-6">
+          <div className="panel-header">
+            <h2 className="panel-title">MPPT-Leistung pro String</h2>
+            <span className="panel-meta">{mergedData.length} Punkte</span>
+          </div>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={mergedData}>
+                <CartesianGrid stroke="rgba(148,163,184,0.12)" strokeDasharray="3 3" />
+                <XAxis
+                  dataKey="ts_ms"
+                  type="number"
+                  domain={['dataMin', 'dataMax']}
+                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs)}
+                  stroke="#94a3b8"
+                  fontSize={11}
+                />
+                <YAxis stroke="#94a3b8" fontSize={11} tickFormatter={(v) => `${v} W`} />
+                <Tooltip
+                  contentStyle={{ background: '#0f172a', border: '1px solid rgba(148,163,184,0.25)', borderRadius: 10, fontSize: 12 }}
+                  labelFormatter={(v) => fmtTimestampFull(Number(v))}
+                  formatter={(v: unknown, n: string) => [typeof v === 'number' ? `${v.toFixed(1)} W` : String(v), n]}
+                />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                {stringIds.map((sid, idx) => (
+                  <Line
+                    key={sid}
+                    type="monotone"
+                    dataKey={`p_${sid}`}
+                    name={`String ${sid}`}
+                    stroke={STRING_COLORS[idx % STRING_COLORS.length]}
+                    strokeWidth={2}
+                    dot={false}
+                    isAnimationActive={false}
+                    connectNulls
+                  />
+                ))}
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="panel col-6">
+          <div className="panel-header">
+            <h2 className="panel-title">MPPT-Spannung pro String</h2>
+            <span className="panel-meta">V (DC)</span>
+          </div>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={mergedData}>
+                <CartesianGrid stroke="rgba(148,163,184,0.12)" strokeDasharray="3 3" />
+                <XAxis
+                  dataKey="ts_ms"
+                  type="number"
+                  domain={['dataMin', 'dataMax']}
+                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs)}
+                  stroke="#94a3b8"
+                  fontSize={11}
+                />
+                <YAxis stroke="#94a3b8" fontSize={11} domain={['auto', 'auto']} tickFormatter={(v) => `${v} V`} />
+                <Tooltip
+                  contentStyle={{ background: '#0f172a', border: '1px solid rgba(148,163,184,0.25)', borderRadius: 10, fontSize: 12 }}
+                  labelFormatter={(v) => fmtTimestampFull(Number(v))}
+                  formatter={(v: unknown, n: string) => [typeof v === 'number' ? `${v.toFixed(1)} V` : String(v), n]}
+                />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                {stringIds.map((sid, idx) => (
+                  <Line
+                    key={sid}
+                    type="monotone"
+                    dataKey={`v_${sid}`}
+                    name={`String ${sid} (V)`}
+                    stroke={STRING_COLORS[idx % STRING_COLORS.length]}
+                    strokeWidth={2}
+                    dot={false}
+                    isAnimationActive={false}
+                    connectNulls
+                  />
+                ))}
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="panel col-12">
+          <div className="panel-header">
+            <h2 className="panel-title">AC-Messwerte &amp; Energiezähler</h2>
+          </div>
+          <div className="kv-list">
+            <div className="kv-item"><div className="kv-label">L1 Spannung / Strom</div><div className="kv-val">{fmtNum(inv.ac_voltage_l1_v, 1, 'V')} / {fmtNum(inv.ac_current_l1_a, 2, 'A')}</div></div>
+            <div className="kv-item"><div className="kv-label">L2 Spannung / Strom</div><div className="kv-val">{fmtNum(inv.ac_voltage_l2_v, 1, 'V')} / {fmtNum(inv.ac_current_l2_a, 2, 'A')}</div></div>
+            <div className="kv-item"><div className="kv-label">L3 Spannung / Strom</div><div className="kv-val">{fmtNum(inv.ac_voltage_l3_v, 1, 'V')} / {fmtNum(inv.ac_current_l3_a, 2, 'A')}</div></div>
+            <div className="kv-item"><div className="kv-label">Scheinleistung</div><div className="kv-val">{fmtNum(inv.ac_va, 0, 'VA')}</div></div>
+            <div className="kv-item"><div className="kv-label">Blindleistung</div><div className="kv-val">{fmtNum(inv.ac_var, 0, 'var')}</div></div>
+            <div className="kv-item"><div className="kv-label">Gesamtenergie (AC)</div><div className="kv-val">{fmtKWh(inv.ac_energy_wh, 1)}</div></div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}

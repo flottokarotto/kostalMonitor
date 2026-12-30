@@ -1,0 +1,101 @@
+export function fmtPower(watts: number | null | undefined, digits = 0): string {
+  if (watts === null || watts === undefined || !Number.isFinite(watts)) return '—';
+  const abs = Math.abs(watts);
+  if (abs >= 1000) {
+    return `${(watts / 1000).toFixed(2)} kW`;
+  }
+  return `${watts.toFixed(digits)} W`;
+}
+
+export function fmtWatts(watts: number | null | undefined): string {
+  if (watts === null || watts === undefined || !Number.isFinite(watts)) return '—';
+  return `${watts.toFixed(0)} W`;
+}
+
+export function fmtNum(val: number | null | undefined, digits = 1, unit = ''): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return '—';
+  return unit ? `${val.toFixed(digits)} ${unit}` : val.toFixed(digits);
+}
+
+export function fmtKWh(wh: number | null | undefined, digits = 2): string {
+  if (wh === null || wh === undefined || !Number.isFinite(wh)) return '—';
+  return `${(wh / 1000).toFixed(digits)} kWh`;
+}
+
+export function fmtBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export function fmtTimeAxis(tsMs: number, rangeMs: number): string {
+  const d = new Date(tsMs);
+  if (rangeMs <= 5 * 60 * 1000) {
+    const ms = Math.floor((tsMs % 1000) / 100);
+    return `${d.toLocaleTimeString('de-DE', { hour12: false })}.${ms}`;
+  }
+  if (rangeMs <= 24 * 60 * 60 * 1000) {
+    return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+  return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+}
+
+export function fmtTimestampFull(tsMs: number): string {
+  if (!tsMs || tsMs <= 0) return '—';
+  const d = new Date(tsMs);
+  const ms = String(tsMs % 1000).padStart(3, '0');
+  return `${d.toLocaleString('de-DE', { hour12: false })}.${ms}`;
+}
+
+export function fmtUptime(startMs: number, nowMs: number): string {
+  if (!startMs || nowMs <= startMs) return '0 s';
+  const s = Math.floor((nowMs - startMs) / 1000);
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (h > 0) return `${h}h ${m}m ${sec}s`;
+  if (m > 0) return `${m}m ${sec}s`;
+  return `${sec}s`;
+}
+
+export function inverterStateLabel(code: number): string {
+  switch (code) {
+    case 1: return 'Aus';
+    case 2: return 'Ruhemodus';
+    case 3: return 'Startet';
+    case 4: return 'Betrieb (MPPT)';
+    case 5: return 'Abgeregelt';
+    case 6: return 'Fährt herunter';
+    case 7: return 'Störung';
+    case 8: return 'Standby';
+    default: return `Unbekannt (${code})`;
+  }
+}
+
+export function batteryStateLabel(code: number): string {
+  switch (code) {
+    case 0: return 'Aus';
+    case 1: return 'Leer';
+    case 2: return 'Entlädt';
+    case 3: return 'Lädt';
+    case 4: return 'Voll';
+    case 5: return 'Hält Ladung';
+    case 6: return 'Test';
+    default: return `Status ${code}`;
+  }
+}
+
+export const TIME_RANGES: Array<{ id: string; label: string; ms: number }> = [
+  { id: '1m', label: '1m', ms: 60_000 },
+  { id: '5m', label: '5m', ms: 5 * 60_000 },
+  { id: '15m', label: '15m', ms: 15 * 60_000 },
+  { id: '1h', label: '1h', ms: 60 * 60_000 },
+  { id: '6h', label: '6h', ms: 6 * 60 * 60_000 },
+  { id: '24h', label: '24h', ms: 24 * 60 * 60_000 },
+  { id: '7d', label: '7d', ms: 7 * 24 * 60 * 60_000 },
+  { id: '30d', label: '30d', ms: 30 * 24 * 60 * 60_000 },
+];
