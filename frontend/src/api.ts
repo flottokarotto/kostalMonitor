@@ -207,6 +207,7 @@ export interface SystemStatusResponse {
     ksem_interval_ms: number;
     db_path: string;
     retention_days: number;
+    max_samples: number;
   };
   devices: {
     inverter: DeviceMeta;

@@ -285,7 +285,8 @@ package body Monitor.JSON is
       Inv_Int_Ms     : Positive;
       KSEM_Int_Ms    : Positive;
       DB_Path        : String;
-      Retention_Days : Natural) return Unbounded_String
+      Retention_Days : Natural;
+      Max_Samples    : Natural) return Unbounded_String
    is
       Root    : constant JSON_Value := Create_Object;
       Cfg_Obj : constant JSON_Value := Create_Object;
@@ -300,6 +301,7 @@ package body Monitor.JSON is
       Set_Field (Cfg_Obj, "ksem_interval_ms", Integer (KSEM_Int_Ms));
       Set_Field (Cfg_Obj, "db_path", DB_Path);
       Set_Field (Cfg_Obj, "retention_days", Integer (Retention_Days));
+      Set_Field (Cfg_Obj, "max_samples", Integer (Max_Samples));
       Set_Field (Root, "config", Cfg_Obj);
 
       Set_Field (Dev_Obj, "inverter", Device_Meta_Object (Snap.Inv_Meta));

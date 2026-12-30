@@ -8,7 +8,6 @@ with Ada.Long_Float_Text_IO;
 with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada_JSON;
-with Interfaces;
 with Monitor.JSON;
 
 package body Monitor.Database is
@@ -207,6 +206,22 @@ package body Monitor.Database is
          raise;
    end Initialize_Schema;
 
+   function Count_Table (DB : DB_Descriptor; Table_SQL : String) return Unsigned_64 is
+      Stmt : Sql_Statement := null;
+      Cnt  : Unsigned_64 := 0;
+   begin
+      Prepare (DB, Table_SQL, Stmt);
+      if Step (Stmt) = SQLITE_ROW then
+         Cnt := Unsigned_64 (Integer_64'Max (0, Col_I64 (Stmt, 0)));
+      end if;
+      Finalize (Stmt);
+      return Cnt;
+   exception
+      when others =>
+         Finalize (Stmt);
+         raise;
+   end Count_Table;
+
    -----------------
    -- Open_Writer --
    -----------------
@@ -240,6 +255,9 @@ package body Monitor.Database is
         (H.DB,
          "INSERT OR REPLACE INTO devices VALUES (?,?,?,?,?,?,?,?,?,?);",
          H.Stmt_Dev);
+
+      H.Inv_Rows  := Count_Table (H.DB, "SELECT COUNT(*) FROM inverter_samples;");
+      H.KSEM_Rows := Count_Table (H.DB, "SELECT COUNT(*) FROM ksem_samples;");
    exception
       when others =>
          Close_Writer (H);
@@ -300,7 +318,9 @@ package body Monitor.Database is
       Inv_Batch  : Inverter_Sample_Array;
       KSEM_Batch : KSEM_Sample_Array)
    is
-      Dummy : Integer;
+      Dummy    : Integer;
+      Inv_Add  : Unsigned_64 := 0;
+      KSEM_Add : Unsigned_64 := 0;
       pragma Unreferenced (Dummy);
    begin
       if Inv_Batch'Length = 0 and then KSEM_Batch'Length = 0 then
@@ -348,6 +368,7 @@ package body Monitor.Database is
                end if;
                Bind_Opt_Float (H.Stmt_Inv, 28, S.RTT_Ms);
                Dummy := Step (H.Stmt_Inv);
+               Inv_Add := Inv_Add + 1;
 
                for I in 1 .. Natural'Min (S.MPPT_Count, Max_MPPT_Strings) loop
                   if S.MPPT_Strings (I).Valid then
@@ -394,10 +415,13 @@ package body Monitor.Database is
                Bind_Opt_Float (H.Stmt_KSEM, 23, K.L3.PF);
                Bind_Opt_Float (H.Stmt_KSEM, 24, K.RTT_Ms);
                Dummy := Step (H.Stmt_KSEM);
+               KSEM_Add := KSEM_Add + 1;
             end if;
          end loop;
 
          Exec (H.DB, "COMMIT;");
+         H.Inv_Rows  := H.Inv_Rows + Inv_Add;
+         H.KSEM_Rows := H.KSEM_Rows + KSEM_Add;
       exception
          when others =>
             begin
@@ -436,11 +460,115 @@ package body Monitor.Database is
       Bind (Stmt, 1, Cutoff_Ms);
       Dummy := Step (Stmt);
       Finalize (Stmt);
+
+      H.Inv_Rows  := Count_Table (H.DB, "SELECT COUNT(*) FROM inverter_samples;");
+      H.KSEM_Rows := Count_Table (H.DB, "SELECT COUNT(*) FROM ksem_samples;");
    exception
       when others =>
          Finalize (Stmt);
          raise;
    end Prune_Old_Data;
+
+   -------------------------
+   -- Enforce_Max_Samples --
+   -------------------------
+
+   procedure Enforce_Max_Samples
+     (H           : in out Writer_Handle;
+      Max_Samples : Natural)
+   is
+      Limit : constant Unsigned_64 := Unsigned_64 (Max_Samples);
+
+      procedure Trim_Table
+        (Count_SQL  : String;
+         Cutoff_SQL : String;
+         Del_SQL_1  : String;
+         Del_SQL_2  : String;
+         Cached     : in out Unsigned_64)
+      is
+         Actual : Unsigned_64;
+         Excess : Unsigned_64;
+         Cutoff : Integer_64 := 0;
+         Have_C : Boolean := False;
+         Stmt   : Sql_Statement := null;
+         Dummy  : Integer;
+         pragma Unreferenced (Dummy);
+      begin
+         if Cached <= Limit then
+            return;
+         end if;
+
+         Actual := Count_Table (H.DB, Count_SQL);
+         if Actual <= Limit then
+            Cached := Actual;
+            return;
+         end if;
+
+         Excess := Actual - Limit;
+         Prepare (H.DB, Cutoff_SQL, Stmt);
+         Bind (Stmt, 1, Integer_64 (Excess - 1));
+         if Step (Stmt) = SQLITE_ROW then
+            Cutoff := Col_I64 (Stmt, 0);
+            Have_C := True;
+         end if;
+         Finalize (Stmt);
+
+         if not Have_C then
+            Cached := Actual;
+            return;
+         end if;
+
+         Exec (H.DB, "BEGIN IMMEDIATE;");
+         begin
+            if Del_SQL_1'Length > 0 then
+               Prepare (H.DB, Del_SQL_1, Stmt);
+               Bind (Stmt, 1, Cutoff);
+               Dummy := Step (Stmt);
+               Finalize (Stmt);
+            end if;
+
+            Prepare (H.DB, Del_SQL_2, Stmt);
+            Bind (Stmt, 1, Cutoff);
+            Dummy := Step (Stmt);
+            Finalize (Stmt);
+
+            Exec (H.DB, "COMMIT;");
+            Cached := Limit;
+         exception
+            when others =>
+               Finalize (Stmt);
+               begin
+                  Exec (H.DB, "ROLLBACK;");
+               exception
+                  when others =>
+                     null;
+               end;
+               raise;
+         end;
+      exception
+         when others =>
+            Finalize (Stmt);
+            raise;
+      end Trim_Table;
+   begin
+      if Max_Samples = 0 then
+         return;
+      end if;
+
+      Trim_Table
+        (Count_SQL  => "SELECT COUNT(*) FROM inverter_samples;",
+         Cutoff_SQL => "SELECT ts_ms FROM inverter_samples ORDER BY ts_ms ASC LIMIT 1 OFFSET ?;",
+         Del_SQL_1  => "DELETE FROM mppt_samples WHERE ts_ms <= ?;",
+         Del_SQL_2  => "DELETE FROM inverter_samples WHERE ts_ms <= ?;",
+         Cached     => H.Inv_Rows);
+
+      Trim_Table
+        (Count_SQL  => "SELECT COUNT(*) FROM ksem_samples;",
+         Cutoff_SQL => "SELECT ts_ms FROM ksem_samples ORDER BY ts_ms ASC LIMIT 1 OFFSET ?;",
+         Del_SQL_1  => "",
+         Del_SQL_2  => "DELETE FROM ksem_samples WHERE ts_ms <= ?;",
+         Cached     => H.KSEM_Rows);
+   end Enforce_Max_Samples;
 
    ------------------------
    -- Query_History_JSON --

@@ -40,6 +40,7 @@ package Monitor.JSON is
       Inv_Int_Ms     : Positive;
       KSEM_Int_Ms    : Positive;
       DB_Path        : String;
-      Retention_Days : Natural) return Unbounded_String;
+      Retention_Days : Natural;
+      Max_Samples    : Natural) return Unbounded_String;
 
 end Monitor.JSON;

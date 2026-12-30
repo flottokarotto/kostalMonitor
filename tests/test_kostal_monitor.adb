@@ -234,6 +234,67 @@ procedure Test_Kostal_Monitor is
       Cleanup_DB;
    end Test_Database;
 
+   procedure Test_Database_Overflow is
+      W       : Monitor.Database.Writer_Handle;
+      Base_Ts : constant Monitor.Time.Timestamp_Ms := Monitor.Time.Now_Ms - 50_000;
+      Inv_B   : Inverter_Sample_Array (1 .. 15);
+      KSEM_B  : KSEM_Sample_Array (1 .. 15);
+   begin
+      Put_Line ("--- Database Ring-Buffer Overflow Tests ---");
+      Cleanup_DB;
+      Monitor.Database.Initialize_Schema (Tmp_DB);
+      Monitor.Database.Open_Writer (W, Tmp_DB);
+
+      for I in 1 .. 15 loop
+         declare
+            Ts : constant Monitor.Time.Timestamp_Ms := Base_Ts + Integer_64 (I) * 100;
+         begin
+            Inv_B (I) :=
+              (Ts_Ms        => Ts,
+               AC_Power_W   => Float (I) * 100.0,
+               DC_Power_W   => Float (I) * 105.0,
+               MPPT_Count   => 2,
+               MPPT_Strings =>
+                 [1 => (1, 500.0, 2.0, Float (I) * 50.0, 4, True),
+                  2 => (2, 450.0, 2.0, Float (I) * 55.0, 4, True),
+                  others => <>],
+               Valid        => True,
+               others       => <>);
+            KSEM_B (I) :=
+              (Ts_Ms         => Ts,
+               Total_Power_W => Float (I) * 50.0,
+               Valid         => True,
+               others        => <>);
+         end;
+      end loop;
+
+      Monitor.Database.Flush_Batch (W, Inv_B, KSEM_B);
+      Monitor.Database.Enforce_Max_Samples (W, Max_Samples => 5);
+
+      declare
+         S : constant DB_Stats := Monitor.Database.Get_DB_Stats (Tmp_DB);
+      begin
+         Assert (S.Inverter_Rows = 5, "Overflow trimmed inverter_samples to 5");
+         Assert (S.KSEM_Rows = 5, "Overflow trimmed ksem_samples to 5");
+         Assert (S.MPPT_Rows = 10, "Overflow trimmed mppt_samples to 10 (5 x 2)");
+         Assert (S.Earliest_Ms = Base_Ts + 11 * 100,
+                 "Overflow evicted oldest 10 samples (earliest = #11)");
+         Assert (S.Latest_Ms = Base_Ts + 15 * 100,
+                 "Overflow kept newest sample (#15)");
+      end;
+
+      Monitor.Database.Enforce_Max_Samples (W, Max_Samples => 0);
+      declare
+         S : constant DB_Stats := Monitor.Database.Get_DB_Stats (Tmp_DB);
+      begin
+         Assert (S.Inverter_Rows = 5 and then S.KSEM_Rows = 5,
+                 "Max_Samples = 0 is a safe no-op");
+      end;
+
+      Monitor.Database.Close_Writer (W);
+      Cleanup_DB;
+   end Test_Database_Overflow;
+
    procedure Test_Simulator_End_To_End is
       Inv_Port  : constant Natural := 21502;
       KSEM_Port : constant Natural := 20502;
@@ -333,6 +394,7 @@ procedure Test_Kostal_Monitor is
 begin
    Put_Line ("=== kostal_monitor Integration Tests ===");
    Test_Database;
+   Test_Database_Overflow;
    Test_Simulator_End_To_End;
    New_Line;
    Put_Line ("All" & Passed'Image & " assertions passed.");

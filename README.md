@@ -5,7 +5,7 @@ Hochauflösende Echtzeit-Überwachung für **Kostal-Wechselrichter** (PLENTICORE
 ## Architektur
 
 - **Modbus/SunSpec Polling**: [`AdaModbus`](https://github.com/flottokarotto/AdaModbus) — persistente TCP-Verbindungen mit blockweise optimierten FC03-Abfragen (`delay until`-Takt ohne Drift) bis hinunter zu **100 ms** Intervall.
-- **Datenbank**: [`ada-sqlite-thin`](https://github.com/flottokarotto/ada-sqlite-thin) — SQLite im **WAL-Modus** (`synchronous=NORMAL`), vorbereitete Statements, gebündelte Batch-Transaktionen über einen eigenen Writer-Task und sperrfreie Read-Only-Abfragen.
+- **Datenbank**: [`ada-sqlite-thin`](https://github.com/flottokarotto/ada-sqlite-thin) — SQLite im **WAL-Modus** (`synchronous=NORMAL`), vorbereitete Statements, gebündelte Batch-Transaktionen über einen eigenen Writer-Task, sperrfreie Read-Only-Abfragen und konfigurierbarer **Ringpuffer-Überlauf** (`--max-samples`, Standard `1000000` Zeilen pro Tabelle, `0` = unbegrenzt).
 - **JSON**: [`ada-json`](https://github.com/flottokarotto/ada-json) — vollständige DOM-Erzeugung, RFC-8259-Serialisierung und Validierung mit nativer `Int_64`-Unterstützung.
 - **Webserver / REST API**: **Ada Web Server (AWS)** — liefert sowohl die JSON/CSV-REST-API als auch das gebaute React-Frontend.
 - **Frontend**: **React 19 + TypeScript + Vite + Recharts** — dunkles Echtzeit-Dashboard mit animiertem Energieflussdiagramm, MPPT-String-Ansicht, 3-Phasen-KSEM-Analyse, Batterie-Status, Tages-Energiebilanz und CSV-Export.

@@ -4,6 +4,7 @@
 
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada_Sqlite_Thin;
+with Interfaces;
 with Monitor.Time;
 with Monitor.Types; use Monitor.Types;
 
@@ -30,6 +31,12 @@ package Monitor.Database is
    procedure Prune_Old_Data
      (H         : in out Writer_Handle;
       Cutoff_Ms : Monitor.Time.Timestamp_Ms);
+
+   --  Ring-buffer overflow eviction: keeps at most Max_Samples rows per table
+   --  (plus matching mppt_samples for evicted inverter timestamps). 0 = unlimited.
+   procedure Enforce_Max_Samples
+     (H           : in out Writer_Handle;
+      Max_Samples : Natural);
 
    --  Lock-free read-only queries for the Ada AWS web server
    function Query_History_JSON
@@ -70,6 +77,8 @@ private
       Stmt_MPPT  : Ada_Sqlite_Thin.Sql_Statement := null;
       Stmt_KSEM  : Ada_Sqlite_Thin.Sql_Statement := null;
       Stmt_Dev   : Ada_Sqlite_Thin.Sql_Statement := null;
+      Inv_Rows   : Interfaces.Unsigned_64 := 0;
+      KSEM_Rows  : Interfaces.Unsigned_64 := 0;
    end record;
 
 end Monitor.Database;

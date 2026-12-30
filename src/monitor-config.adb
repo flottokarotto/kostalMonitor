@@ -79,6 +79,8 @@ package body Monitor.Config is
          Cfg.Flush_Interval_Ms := Clamp_Interval (Parse_Positive (V, K));
       elsif K = "retention_days" or else K = "retention-days" then
          Cfg.Retention_Days := Parse_Natural (V, K);
+      elsif K = "max_samples" or else K = "max-samples" then
+         Cfg.Max_Samples := Parse_Natural (V, K);
       elsif K = "http_host" or else K = "http-host" then
          Cfg.HTTP_Host := To_Unbounded_String (V);
       elsif K = "http_port" or else K = "http-port" then
@@ -158,6 +160,9 @@ package body Monitor.Config is
       if Env.Exists ("KOSTAL_HTTP_PORT") then
          Cfg.HTTP_Port := Parse_Positive (Env.Value ("KOSTAL_HTTP_PORT"), "KOSTAL_HTTP_PORT");
       end if;
+      if Env.Exists ("KOSTAL_MAX_SAMPLES") then
+         Cfg.Max_Samples := Parse_Natural (Env.Value ("KOSTAL_MAX_SAMPLES"), "KOSTAL_MAX_SAMPLES");
+      end if;
 
       --  First pass: find --config if provided
       for J in 1 .. CL.Argument_Count loop
@@ -202,6 +207,8 @@ package body Monitor.Config is
                Cfg.Flush_Interval_Ms := Clamp_Interval (Parse_Positive (Next_Arg (Arg), Arg));
             elsif Arg = "--retention-days" then
                Cfg.Retention_Days := Parse_Natural (Next_Arg (Arg), Arg);
+            elsif Arg = "--max-samples" then
+               Cfg.Max_Samples := Parse_Natural (Next_Arg (Arg), Arg);
             elsif Arg = "--http-host" then
                Cfg.HTTP_Host := To_Unbounded_String (Next_Arg (Arg));
             elsif Arg = "--http-port" then
@@ -256,6 +263,7 @@ package body Monitor.Config is
       Put_Line ("  --db <path>                  SQLite database path (default: kostal_monitor.db)");
       Put_Line ("  --flush-ms <ms>              SQLite batch flush interval (default: 1000)");
       Put_Line ("  --retention-days <days>      Delete rows older than N days (0 = unlimited)");
+      Put_Line ("  --max-samples <n>            Max rows per table before ring-buffer eviction (0 = unlimited, default: 1000000)");
       Put_Line ("  --http-host <ip>             HTTP bind address (default: 0.0.0.0)");
       Put_Line ("  --http-port <port>           HTTP server port (default: 8080)");
       Put_Line ("  --web-root <dir>             Static React bundle directory (default: web/dist)");

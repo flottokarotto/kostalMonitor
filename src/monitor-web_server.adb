@@ -242,7 +242,8 @@ package body Monitor.Web_Server is
                   Inv_Int_Ms     => Curr_Cfg.Inverter_Interval_Ms,
                   KSEM_Int_Ms    => Curr_Cfg.KSEM_Interval_Ms,
                   DB_Path        => DB_Path,
-                  Retention_Days => Curr_Cfg.Retention_Days));
+                  Retention_Days => Curr_Cfg.Retention_Days,
+                  Max_Samples    => Curr_Cfg.Max_Samples));
          end;
 
       elsif URI = "/api/export.csv" then

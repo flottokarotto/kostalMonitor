@@ -85,6 +85,16 @@ export function SystemTab({ live, status, rangeWindow }: SystemTabProps) {
           <div className="kv-item"><div className="kv-label">Wechselrichter-Zeilen</div><div className="kv-val">{db ? db.inverter_rows.toLocaleString('de-DE') : '—'}</div></div>
           <div className="kv-item"><div className="kv-label">KSEM-Zeilen</div><div className="kv-val">{db ? db.ksem_rows.toLocaleString('de-DE') : '—'}</div></div>
           <div className="kv-item"><div className="kv-label">MPPT-String-Zeilen</div><div className="kv-val">{db ? db.mppt_rows.toLocaleString('de-DE') : '—'}</div></div>
+          <div className="kv-item">
+            <div className="kv-label">Max. Samples (Überlauf)</div>
+            <div className="kv-val">
+              {status
+                ? status.config.max_samples > 0
+                  ? `${status.config.max_samples.toLocaleString('de-DE')} (${db ? Math.min(100, (Math.max(db.inverter_rows, db.ksem_rows) / status.config.max_samples) * 100).toFixed(1) : '0.0'}%)`
+                  : 'Unbegrenzt'
+                : '—'}
+            </div>
+          </div>
           <div className="kv-item"><div className="kv-label">Ältester Eintrag</div><div className="kv-val">{db ? fmtTimestampFull(db.earliest_ms) : '—'}</div></div>
           <div className="kv-item"><div className="kv-label">Neuester Eintrag</div><div className="kv-val">{db ? fmtTimestampFull(db.latest_ms) : '—'}</div></div>
           <div className="kv-item"><div className="kv-label">Verworfene Queue-Einträge</div><div className="kv-val">{live.stats.dropped_inverter} / {live.stats.dropped_ksem}</div></div>

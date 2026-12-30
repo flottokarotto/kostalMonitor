@@ -23,7 +23,11 @@ procedure Kostal_Monitor is
 
    Cfg : Monitor.Config.App_Config;
 
-   task type DB_Writer_Task (Flush_Ms : Positive; Retention_Days : Natural) is
+   task type DB_Writer_Task
+     (Flush_Ms       : Positive;
+      Retention_Days : Natural;
+      Max_Samples    : Natural)
+   is
       entry Start;
       entry Stop;
    end DB_Writer_Task;
@@ -60,6 +64,7 @@ procedure Kostal_Monitor is
          if Inv_Cnt > 0 or else KSEM_Cnt > 0 then
             Monitor.Database.Flush_Batch
               (Writer, Inv_Buf (1 .. Inv_Cnt), KSEM_Buf (1 .. KSEM_Cnt));
+            Monitor.Database.Enforce_Max_Samples (Writer, Max_Samples);
          end if;
       exception
          when E : others =>
@@ -69,6 +74,7 @@ procedure Kostal_Monitor is
    begin
       accept Start;
       Monitor.Database.Open_Writer (Writer, DB_Path);
+      Monitor.Database.Enforce_Max_Samples (Writer, Max_Samples);
       Next_Flush := Clock + Milliseconds (Flush_Ms);
 
       while not Stopped loop
@@ -146,6 +152,7 @@ begin
    begin
       Put_Line ("=== kostal_monitor " & Monitor.Config.Version_String & " ===");
       Put_Line ("Database:  " & To_String (Cfg.DB_Path));
+      Put_Line ("Max smpl:  " & Cfg.Max_Samples'Image & " per table (0 = unlimited)");
       Put_Line ("Web root:  " & To_String (Cfg.Web_Root));
       Put_Line ("HTTP:      http://" & To_String (Cfg.HTTP_Host) & ":" & Cfg.HTTP_Port'Image);
 
@@ -186,7 +193,8 @@ begin
          KSEM_Enabled => KSEM_Enabled);
 
       declare
-         Writer_Task : DB_Writer_Task (Cfg.Flush_Interval_Ms, Cfg.Retention_Days);
+         Writer_Task : DB_Writer_Task
+           (Cfg.Flush_Interval_Ms, Cfg.Retention_Days, Cfg.Max_Samples);
       begin
          Writer_Task.Start;
 
