@@ -1,0 +1,25 @@
+with "adamodbus.gpr";
+with "ada_sqlite_thin.gpr";
+with "aws.gpr";
+
+project Kostal_Monitor_Tests is
+
+   for Source_Dirs use (".", "../src");
+   for Excluded_Source_Files use ("kostal_monitor.adb");
+   for Object_Dir use "obj";
+   for Exec_Dir use "bin";
+   for Main use ("test_kostal_monitor.adb");
+
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnatwa", "-g", "-Og", "-gnata");
+   end Compiler;
+
+   package Binder is
+      for Switches ("Ada") use ("-Es");
+   end Binder;
+
+   package Linker is
+      for Linker_Options use ("-lpthread", "-lm");
+   end Linker;
+
+end Kostal_Monitor_Tests;

@@ -441,8 +441,13 @@ package body Monitor.Simulator is
    protected Control is
       procedure Set_Running (V : Boolean);
       function Is_Running return Boolean;
+      procedure Set_Ports (Inv_P, KSEM_P : Natural);
+      function Get_Inv_Port return Natural;
+      function Get_KSEM_Port return Natural;
    private
-      Running : Boolean := False;
+      Running   : Boolean := False;
+      Inv_Port  : Natural := 0;
+      KSEM_Port : Natural := 0;
    end Control;
 
    protected body Control is
@@ -452,7 +457,32 @@ package body Monitor.Simulator is
       end Set_Running;
 
       function Is_Running return Boolean is (Running);
+
+      procedure Set_Ports (Inv_P, KSEM_P : Natural) is
+      begin
+         Inv_Port  := Inv_P;
+         KSEM_Port := KSEM_P;
+      end Set_Ports;
+
+      function Get_Inv_Port return Natural is (Inv_Port);
+      function Get_KSEM_Port return Natural is (KSEM_Port);
    end Control;
+
+   procedure Wake_Listener (Port : Natural) is
+      Dummy : TCP_Connection;
+      St    : Status;
+   begin
+      if Port = 0 then
+         return;
+      end if;
+      Connect (Dummy, "127.0.0.1", Port, 0.5, St);
+      if St = Success then
+         Disconnect (Dummy);
+      end if;
+   exception
+      when others =>
+         null;
+   end Wake_Listener;
 
    task type Physics_Task is
       entry Start;
@@ -554,6 +584,10 @@ package body Monitor.Simulator is
 
             Accept_Connection (Server, Client, St);
             if St = Success then
+               if Stopped or else not Control.Is_Running then
+                  Disconnect (Client);
+                  exit;
+               end if;
                while not Stopped and then Control.Is_Running loop
                   select
                      accept Stop do
@@ -614,6 +648,7 @@ package body Monitor.Simulator is
       Inv_Bank.Update (0.0, 4_821_500.0);
       KSEM_Bank.Init;
       KSEM_Bank.Update (0.0, -450.0, 2_194_300.0, 3_112_800.0);
+      Control.Set_Ports (Inv_Port, KSEM_Port);
       Control.Set_Running (True);
 
       Physics_Ptr  := new Physics_Task;
@@ -635,6 +670,8 @@ package body Monitor.Simulator is
          return;
       end if;
       Control.Set_Running (False);
+      Wake_Listener (Control.Get_Inv_Port);
+      Wake_Listener (Control.Get_KSEM_Port);
       if Physics_Ptr /= null then
          select
             Physics_Ptr.Stop;

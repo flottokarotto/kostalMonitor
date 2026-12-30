@@ -1,0 +1,279 @@
+--  Test_Kostal_Monitor - SQLite & end-to-end SunSpec Modbus integration tests
+--  Copyright (c) 2026 Florian Fischer
+--  SPDX-License-Identifier: MIT
+
+with Ada.Directories;
+with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Ada.Text_IO;           use Ada.Text_IO;
+with Interfaces;            use Interfaces;
+
+with Ada_Modbus;
+with Monitor.Database;
+with Monitor.Modbus_Kostal;
+with Monitor.Modbus_KSEM;
+with Monitor.Simulator;
+with Monitor.Time;
+with Monitor.Types; use Monitor.Types;
+
+procedure Test_Kostal_Monitor is
+
+   Passed : Natural := 0;
+
+   procedure Assert (Cond : Boolean; Name : String) is
+   begin
+      if not Cond then
+         raise Program_Error with "FAIL: " & Name;
+      end if;
+      Passed := Passed + 1;
+      Put_Line ("  [OK] " & Name);
+   end Assert;
+
+   function Contains (Haystack : String; Needle : String) return Boolean is
+     (Ada.Strings.Fixed.Index (Haystack, Needle) > 0);
+
+   Tmp_DB : constant String := "/tmp/kostal_monitor_unit_test.db";
+
+   procedure Cleanup_DB is
+      procedure Rm (P : String) is
+      begin
+         if Ada.Directories.Exists (P) then
+            Ada.Directories.Delete_File (P);
+         end if;
+      end Rm;
+   begin
+      Rm (Tmp_DB);
+      Rm (Tmp_DB & "-wal");
+      Rm (Tmp_DB & "-shm");
+   end Cleanup_DB;
+
+   procedure Test_Database is
+      W       : Monitor.Database.Writer_Handle;
+      Base_Ts : constant Monitor.Time.Timestamp_Ms := Monitor.Time.Now_Ms - 10_000;
+      Inv_B   : Inverter_Sample_Array (1 .. 5);
+      KSEM_B  : KSEM_Sample_Array (1 .. 5);
+      Meta_I  : Device_Metadata;
+      Meta_K  : Device_Metadata;
+   begin
+      Put_Line ("--- Database Tests ---");
+      Cleanup_DB;
+      Monitor.Database.Initialize_Schema (Tmp_DB);
+      Monitor.Database.Open_Writer (W, Tmp_DB);
+
+      Meta_I.Role         := To_Unbounded_String ("inverter");
+      Meta_I.Host         := To_Unbounded_String ("127.0.0.1");
+      Meta_I.Port         := 1502;
+      Meta_I.Unit_Id      := 71;
+      Meta_I.Manufacturer := To_Unbounded_String ("KOSTAL");
+      Meta_I.Model        := To_Unbounded_String ("PLENTICORE plus 10");
+      Meta_I.Serial       := To_Unbounded_String ("TEST-INV-01");
+      Meta_I.Firmware     := To_Unbounded_String ("02.07");
+      Meta_I.Models_CSV   := To_Unbounded_String ("1,103,124,160,802");
+      Meta_I.Discovered   := True;
+      Meta_I.Updated_Ms   := Base_Ts;
+      Monitor.Database.Upsert_Device (W, Meta_I);
+
+      Meta_K.Role         := To_Unbounded_String ("ksem");
+      Meta_K.Host         := To_Unbounded_String ("127.0.0.1");
+      Meta_K.Port         := 502;
+      Meta_K.Unit_Id      := 1;
+      Meta_K.Manufacturer := To_Unbounded_String ("KOSTAL");
+      Meta_K.Model        := To_Unbounded_String ("KSEM G2");
+      Meta_K.Serial       := To_Unbounded_String ("TEST-KSEM-01");
+      Meta_K.Firmware     := To_Unbounded_String ("2.6.0");
+      Meta_K.Models_CSV   := To_Unbounded_String ("1,203");
+      Meta_K.Discovered   := True;
+      Meta_K.Updated_Ms   := Base_Ts;
+      Monitor.Database.Upsert_Device (W, Meta_K);
+
+      for I in 1 .. 5 loop
+         declare
+            Ts : constant Monitor.Time.Timestamp_Ms := Base_Ts + Integer_64 (I) * 500;
+         begin
+            Inv_B (I) :=
+              (Ts_Ms           => Ts,
+               AC_Power_W      => 3000.0 + Float (I) * 100.0,
+               AC_Voltage_L1_V => 230.0,
+               AC_Voltage_L2_V => 230.2,
+               AC_Voltage_L3_V => 229.8,
+               AC_Current_A    => 13.0,
+               AC_Frequency_Hz => 50.01,
+               AC_Energy_Wh    => 1_000_000.0 + Float (I) * 250.0,
+               DC_Power_W      => 3150.0 + Float (I) * 100.0,
+               DC_Voltage_V    => 520.0,
+               DC_Current_A    => 6.1,
+               Cabinet_Temp_C  => 41.0,
+               Heatsink_Temp_C => 46.5,
+               Op_State        => 4,
+               Has_Storage     => True,
+               Bat_SOC_Pct     => 60.0 + Float (I),
+               Bat_Power_W     => 500.0,
+               Bat_Voltage_V   => 385.0,
+               Bat_Current_A   => 1.3,
+               Bat_SOH_Pct     => 98.5,
+               Bat_Cycles      => 120,
+               Bat_Cell_V_Min  => 3.280,
+               Bat_Cell_V_Max  => 3.295,
+               Bat_Cell_V_Avg  => 3.288,
+               Bat_Status      => 4,
+               Bat_Alarm       => False,
+               MPPT_Count      => 2,
+               MPPT_Strings    =>
+                 [1 => (1, 530.0, 3.5, 1855.0, 4, True),
+                  2 => (2, 480.0, 2.9, 1392.0, 4, True),
+                  others => <>],
+               RTT_Ms          => 12.0,
+               Valid           => True,
+               others          => <>);
+
+            KSEM_B (I) :=
+              (Ts_Ms           => Ts,
+               Total_Power_W   => -1200.0 + Float (I) * 50.0,
+               Voltage_LN_V    => 230.0,
+               Voltage_LL_V    => 398.4,
+               Total_Current_A => 5.2,
+               Frequency_Hz    => 50.005,
+               Total_VA        => 1220.0,
+               Total_VAR       => 80.0,
+               Total_PF        => 0.985,
+               Total_Exp_Wh    => 500_000.0 + Float (I) * 300.0,
+               Total_Imp_Wh    => 200_000.0 + Float (I) * 100.0,
+               L1              => (-400.0, 230.1, -1.7, 0.99),
+               L2              => (-410.0, 229.9, -1.8, 0.98),
+               L3              => (-390.0, 230.0, -1.7, 0.99),
+               RTT_Ms          => 8.0,
+               Valid           => True);
+         end;
+      end loop;
+
+      Monitor.Database.Flush_Batch (W, Inv_B, KSEM_B);
+      Monitor.Database.Close_Writer (W);
+
+      declare
+         S : constant DB_Stats := Monitor.Database.Get_DB_Stats (Tmp_DB);
+      begin
+         Assert (S.Inverter_Rows = 5, "Inverter row count = 5");
+         Assert (S.KSEM_Rows = 5, "KSEM row count = 5");
+         Assert (S.MPPT_Rows = 10, "MPPT row count = 10 (5 samples x 2 strings)");
+         Assert (S.File_Bytes > 0, "DB file size > 0");
+      end;
+
+      declare
+         Hist : constant String := To_String
+           (Monitor.Database.Query_History_JSON
+              (Tmp_DB, Base_Ts, Base_Ts + 10_000, Max_Buckets => 100));
+         MPPT : constant String := To_String
+           (Monitor.Database.Query_MPPT_History_JSON
+              (Tmp_DB, Base_Ts, Base_Ts + 10_000, Max_Buckets => 100));
+         Ph   : constant String := To_String
+           (Monitor.Database.Query_KSEM_Phases_JSON
+              (Tmp_DB, Base_Ts, Base_Ts + 10_000, Max_Buckets => 100));
+         Sum  : constant String := To_String
+           (Monitor.Database.Query_Energy_Summary_JSON (Tmp_DB, 7));
+         CSV  : constant String := To_String
+           (Monitor.Database.Export_CSV
+              (Tmp_DB, Monitor.Database.Table_KSEM, Base_Ts, Base_Ts + 10_000));
+      begin
+         Assert (Contains (Hist, """bucket_ms"":1"), "Short history uses raw 1ms buckets");
+         Assert (Contains (Hist, """pv_w"":3250.0"), "History contains inverter PV power");
+         Assert (Contains (Hist, """grid_w"":-1150.0"), "History contains KSEM grid power");
+         Assert (Contains (MPPT, """1"":[") and then Contains (MPPT, """2"":["),
+                 "MPPT history contains strings 1 and 2");
+         Assert (Contains (Ph, """l1_w"":-400.0") and then Contains (Ph, """l3_v"":230.0"),
+                 "KSEM phases JSON contains L1/L3 data");
+         Assert (Contains (Sum, """yield_kwh"":1.000"), "Energy summary yield delta = 1.000 kWh");
+         Assert (Contains (Sum, """export_kwh"":1.200"), "Energy summary export delta = 1.200 kWh");
+         Assert (Contains (Sum, """import_kwh"":0.400"), "Energy summary import delta = 0.400 kWh");
+         Assert (Contains (CSV, "ts_ms,total_power_w"), "CSV export has expected header");
+         Assert (Contains (CSV, "-1150.000"), "CSV export contains sample value");
+      end;
+
+      Cleanup_DB;
+   end Test_Database;
+
+   procedure Test_Simulator_End_To_End is
+      Inv_Port  : constant Natural := 21502;
+      KSEM_Port : constant Natural := 20502;
+      Inv_Info  : Monitor.Modbus_Kostal.Discovery_Info;
+      Inv_S     : Inverter_Sample;
+      Inv_OK    : Boolean;
+      Inv_St    : Ada_Modbus.Status;
+      K_Info    : Monitor.Modbus_KSEM.Discovery_Info;
+      K_S       : KSEM_Sample;
+      K_OK      : Boolean;
+      K_St      : Ada_Modbus.Status;
+      W         : Monitor.Database.Writer_Handle;
+   begin
+      Put_Line ("--- End-to-End SunSpec Simulator Tests ---");
+      Cleanup_DB;
+      Monitor.Database.Initialize_Schema (Tmp_DB);
+
+      Monitor.Simulator.Start
+        (Inv_Port  => Inv_Port,
+         Inv_Unit  => 71,
+         KSEM_Port => KSEM_Port,
+         KSEM_Unit => 1);
+      delay 0.35;
+
+      Monitor.Modbus_Kostal.Run_Poll_Once_Test
+        ("127.0.0.1", Inv_Port, 71, Inv_Info, Inv_S, Inv_OK, Inv_St);
+      Assert (Inv_OK, "Kostal poll succeeded (" & Inv_St'Image & ")");
+      Assert (To_String (Inv_Info.Meta.Manufacturer) = "KOSTAL",
+              "Kostal manufacturer is KOSTAL");
+      Assert (To_String (Inv_Info.Meta.Model) = "PLENTICORE plus 10",
+              "Kostal model is PLENTICORE plus 10");
+      Assert (Inv_S.AC_Power_W > 100.0, "Kostal AC power > 100 W");
+      Assert (Inv_S.DC_Power_W > 100.0, "Kostal DC power > 100 W");
+      Assert (Inv_S.MPPT_Count = 3, "Kostal discovered 3 MPPT strings");
+      Assert (Inv_S.MPPT_Strings (1).Valid and then Inv_S.MPPT_Strings (1).Power_W > 100.0,
+              "MPPT string 1 valid and > 100 W");
+      Assert (Inv_S.Has_Storage and then Inv_S.Bat_SOC_Pct > 10.0,
+              "Battery SOC decoded (> 10%)");
+      Assert (Inv_S.Bat_Cell_V_Max > 3.0 and then Inv_S.Bat_Cell_V_Min > 3.0,
+              "Battery cell voltages decoded");
+
+      Monitor.Modbus_KSEM.Run_Poll_Once_Test
+        ("127.0.0.1", KSEM_Port, 1, K_Info, K_S, K_OK, K_St);
+      Assert (K_OK, "KSEM poll succeeded (" & K_St'Image & ")");
+      Assert (To_String (K_Info.Meta.Model) = "KSEM G2",
+              "KSEM model is KSEM G2");
+      Assert (K_S.Frequency_Hz > 49.0 and then K_S.Frequency_Hz < 51.0,
+              "KSEM frequency near 50 Hz");
+      Assert (K_S.L1.Voltage_V > 200.0 and then K_S.L2.Voltage_V > 200.0
+              and then K_S.L3.Voltage_V > 200.0,
+              "KSEM 3-phase voltages near 230 V");
+      Assert (K_S.Total_Imp_Wh > 1_000_000.0 and then K_S.Total_Exp_Wh > 1_000_000.0,
+              "KSEM energy counters decoded");
+
+      Monitor.Database.Open_Writer (W, Tmp_DB);
+      Monitor.Database.Upsert_Device (W, Inv_Info.Meta);
+      Monitor.Database.Upsert_Device (W, K_Info.Meta);
+      Monitor.Database.Flush_Batch (W, [1 => Inv_S], [1 => K_S]);
+      Monitor.Database.Close_Writer (W);
+
+      declare
+         D : constant Derived_Metrics := Compute_Derived (Inv_S, K_S);
+         S : constant DB_Stats := Monitor.Database.Get_DB_Stats (Tmp_DB);
+      begin
+         Assert (D.PV_Power_W > 100.0, "Derived PV power > 100 W");
+         Assert (D.Home_Consumption_W > 0.0, "Derived home consumption > 0 W");
+         Assert (S.Inverter_Rows = 1 and then S.KSEM_Rows = 1 and then S.MPPT_Rows = 3,
+                 "Simulator samples persisted cleanly to SQLite");
+      end;
+
+      Monitor.Simulator.Stop;
+      Cleanup_DB;
+   exception
+      when others =>
+         Monitor.Simulator.Stop;
+         Cleanup_DB;
+         raise;
+   end Test_Simulator_End_To_End;
+
+begin
+   Put_Line ("=== kostal_monitor Integration Tests ===");
+   Test_Database;
+   Test_Simulator_End_To_End;
+   New_Line;
+   Put_Line ("All" & Passed'Image & " assertions passed.");
+end Test_Kostal_Monitor;
