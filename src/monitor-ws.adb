@@ -2,7 +2,9 @@
 --  Copyright (c) 2026 Florian Fischer
 --  SPDX-License-Identifier: MIT
 
+with Ada.Exceptions;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Ada.Text_IO;
 with AWS.Net.WebSocket.Registry;
 with AWS.Net.WebSocket.Registry.Control;
 with Interfaces;
@@ -13,30 +15,6 @@ with Monitor.Types;
 
 package body Monitor.WS is
 
-   protected Client_Counter is
-      procedure Increment;
-      procedure Decrement;
-      function Count return Natural;
-   private
-      N : Natural := 0;
-   end Client_Counter;
-
-   protected body Client_Counter is
-      procedure Increment is
-      begin
-         N := N + 1;
-      end Increment;
-
-      procedure Decrement is
-      begin
-         if N > 0 then
-            N := N - 1;
-         end if;
-      end Decrement;
-
-      function Count return Natural is (N);
-   end Client_Counter;
-
    task type Broadcaster_Task is
       entry Start;
       entry Stop;
@@ -44,8 +22,8 @@ package body Monitor.WS is
 
    type Broadcaster_Access is access Broadcaster_Task;
 
-   Worker     : Broadcaster_Access := null;
-   WS_Target  : constant AWS.Net.WebSocket.Registry.Recipient :=
+   Worker    : Broadcaster_Access := null;
+   WS_Target : constant AWS.Net.WebSocket.Registry.Recipient :=
      AWS.Net.WebSocket.Registry.Create (URI => "/ws");
 
    ------------
@@ -72,7 +50,6 @@ package body Monitor.WS is
    is
       pragma Unreferenced (Message);
    begin
-      Client_Counter.Increment;
       AWS.Net.WebSocket.Send
         (AWS.Net.WebSocket.Object (Socket),
          Monitor.JSON.WS_Live_JSON (Monitor.State.Live_State.Get_Snapshot));
@@ -91,7 +68,7 @@ package body Monitor.WS is
    is
       pragma Unreferenced (Socket, Message);
    begin
-      Client_Counter.Decrement;
+      null;
    end On_Close;
 
    ----------------------
@@ -99,10 +76,13 @@ package body Monitor.WS is
    ----------------------
 
    task body Broadcaster_Task is
-      Last_Live_Seq : Interfaces.Unsigned_64 := 0;
-      Last_Inv_Seq  : Interfaces.Unsigned_64 := 0;
-      Last_KSEM_Seq : Interfaces.Unsigned_64 := 0;
-      Stopped       : Boolean := False;
+      Heartbeat_Ticks : constant Natural := 12;  --  12 x 250 ms = 3.0 s
+
+      Last_Live_Seq    : Interfaces.Unsigned_64 := 0;
+      Last_Inv_Seq     : Interfaces.Unsigned_64 := 0;
+      Last_KSEM_Seq    : Interfaces.Unsigned_64 := 0;
+      Ticks_Since_Send : Natural := 0;
+      Stopped          : Boolean := False;
 
       Live_Changed    : Boolean;
       Snap            : Monitor.Types.Live_Snapshot;
@@ -116,13 +96,19 @@ package body Monitor.WS is
 
       procedure Broadcast (Msg : Unbounded_String) is
       begin
+         --  Use synchronous Send_To_Recipients with bounded timeout instead of
+         --  AWS 25.2.0's Asynchronous => True queue, whose Message_Sender task can
+         --  die with CONSTRAINT_ERROR on abrupt client disconnect.
          AWS.Net.WebSocket.Registry.Send
            (To           => WS_Target,
             Message      => Msg,
-            Asynchronous => True);
+            Timeout      => 1.5,
+            Asynchronous => False);
       exception
-         when others =>
-            null;
+         when E : others =>
+            Ada.Text_IO.Put_Line
+              (Ada.Text_IO.Standard_Error,
+               "[ws] send error: " & Ada.Exceptions.Exception_Message (E));
       end Broadcast;
    begin
       accept Start;
@@ -138,22 +124,31 @@ package body Monitor.WS is
 
          exit when Stopped;
 
-         Monitor.State.Live_State.Poll_WS_Updates
-           (Last_Live_Seq   => Last_Live_Seq,
-            Last_Inv_Seq    => Last_Inv_Seq,
-            Last_KSEM_Seq   => Last_KSEM_Seq,
-            Live_Changed    => Live_Changed,
-            Snap            => Snap,
-            Has_Inv_Sample  => Has_Inv_Sample,
-            Inv_S           => Inv_S,
-            Has_KSEM_Sample => Has_KSEM_Sample,
-            KSEM_S          => KSEM_S,
-            Events          => Events,
-            Ev_Count        => Ev_Count);
+         begin
+            Monitor.State.Live_State.Poll_WS_Updates
+              (Last_Live_Seq   => Last_Live_Seq,
+               Last_Inv_Seq    => Last_Inv_Seq,
+               Last_KSEM_Seq   => Last_KSEM_Seq,
+               Live_Changed    => Live_Changed,
+               Snap            => Snap,
+               Has_Inv_Sample  => Has_Inv_Sample,
+               Inv_S           => Inv_S,
+               Has_KSEM_Sample => Has_KSEM_Sample,
+               KSEM_S          => KSEM_S,
+               Events          => Events,
+               Ev_Count        => Ev_Count);
 
-         if Client_Counter.Count > 0 then
             if Live_Changed then
+               Ticks_Since_Send := 0;
                Broadcast (Monitor.JSON.WS_Live_JSON (Snap));
+            else
+               Ticks_Since_Send := Ticks_Since_Send + 1;
+               if Ticks_Since_Send >= Heartbeat_Ticks then
+                  Ticks_Since_Send := 0;
+                  Broadcast
+                    (Monitor.JSON.WS_Live_JSON
+                       (Monitor.State.Live_State.Get_Snapshot));
+               end if;
             end if;
 
             if Has_Inv_Sample or else Has_KSEM_Sample then
@@ -178,7 +173,12 @@ package body Monitor.WS is
             for I in 1 .. Ev_Count loop
                Broadcast (Monitor.JSON.WS_Event_JSON (Events (I)));
             end loop;
-         end if;
+         exception
+            when E : others =>
+               Ada.Text_IO.Put_Line
+                 (Ada.Text_IO.Standard_Error,
+                  "[ws] broadcast error: " & Ada.Exceptions.Exception_Message (E));
+         end;
       end loop;
    end Broadcaster_Task;
 

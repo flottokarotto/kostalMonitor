@@ -62,6 +62,8 @@ export function useMonitorData(
   const activeTabRef = useRef(activeTab);
   const energyLoadedAtRef = useRef(0);
   const eventsInFlightRef = useRef(false);
+  const lastMsgAtRef = useRef(Date.now());
+  const everConnectedRef = useRef(false);
 
   pausedRef.current = paused;
   rangeMsRef.current = rangeMs;
@@ -129,12 +131,19 @@ export function useMonitorData(
 
       ws.onopen = () => {
         if (closed) return;
+        const isReconnect = everConnectedRef.current;
+        everConnectedRef.current = true;
+        lastMsgAtRef.current = Date.now();
         retryDelay = 1000;
         setWsRawState('live');
         setError(null);
+        if (isReconnect) {
+          setRefreshTick((n) => n + 1);
+        }
       };
 
       ws.onmessage = (ev) => {
+        lastMsgAtRef.current = Date.now();
         if (closed || pausedRef.current) return;
         let msg: WsMessage;
         try {
@@ -212,8 +221,33 @@ export function useMonitorData(
     };
 
     connect();
+
+    // Watchdog: force reconnect if an open WebSocket stops delivering frames
+    const watchdogTimer = window.setInterval(() => {
+      if (closed || pausedRef.current) return;
+      if (ws && ws.readyState === WebSocket.OPEN && Date.now() - lastMsgAtRef.current > 8_000) {
+        setWsRawState('reconnecting');
+        ws.close();
+      }
+    }, 3_000);
+
+    // Wake-up handler: reconnect & backfill when returning to a backgrounded tab
+    const onVisibilityChange = () => {
+      if (closed || pausedRef.current) return;
+      if (document.visibilityState === 'visible' && Date.now() - lastMsgAtRef.current > 5_000) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          setWsRawState('reconnecting');
+          ws.close();
+        }
+        setRefreshTick((n) => n + 1);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     return () => {
       closed = true;
+      window.clearInterval(watchdogTimer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       if (ws) ws.close();
     };
