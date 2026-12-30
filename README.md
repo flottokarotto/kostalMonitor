@@ -171,18 +171,34 @@ $$H(s) = \frac{Y(s)}{X(s)} = \frac{1}{1 + \tau s}$$
 Evaluating along the imaginary axis $s = j\omega$ ($\omega = 2\pi f$) yields:
 
 - **Magnitude response (Bode gain)**:
-  $$\bigl|H(j\omega)\bigr| = \frac{1}{\sqrt{1 + (\omega\tau)^2}}, \qquad |H|_{\text{dB}} = -10 \log_{10}\!\bigl(1 + (\omega\tau)^2\bigr)$$
-  At the cutoff frequency $f_c = \frac{1}{2\pi\tau}$ ($\omega_c\tau = 1$), $|H(j\omega_c)| = 1/\sqrt{2} \approx -3.01\text{ dB}$. For $\omega\tau \gg 1$, the slope approaches **$-20\text{ dB/decade}$**.
+
+  ```math
+  \bigl\lvert H(j\omega)\bigr\rvert = \frac{1}{\sqrt{1 + (\omega\tau)^2}}, \qquad \lvert H\rvert_{\text{dB}} = -10 \log_{10}\!\bigl(1 + (\omega\tau)^2\bigr)
+  ```
+
+  At the cutoff frequency $f_c = \frac{1}{2\pi\tau}$ ($\omega_c\tau = 1$), $\lvert H(j\omega_c)\rvert = 1/\sqrt{2} \approx -3.01\text{ dB}$. For $\omega\tau \gg 1$, the slope approaches **$-20\text{ dB/decade}$**.
 - **Phase response**:
-  $$\varphi(\omega) = -\arctan(\omega\tau)$$
+
+  ```math
+  \varphi(\omega) = -\arctan(\omega\tau)
+  ```
+
 - **Group delay**:
-  $$\tau_g(\omega) = -\frac{d\varphi}{d\omega} = \frac{\tau}{1 + (\omega\tau)^2} \quad \Longrightarrow \quad \tau_g(0) = \tau$$
+
+  ```math
+  \tau_g(\omega) = -\frac{d\varphi}{d\omega} = \frac{\tau}{1 + (\omega\tau)^2} \quad \Longrightarrow \quad \tau_g(0) = \tau
+  ```
+
   Low-frequency trends are simply delayed by approximately $\tau$ seconds without distortion or ringing (zero overshoot, monotonically positive impulse response).
 - **Step response** for a unit step $x(t) = u(t)$ from $y(0) = 0$:
-  $$y(t) = 1 - e^{-t/\tau}$$
-  - $t = 1\tau$: $63.21\%$
-  - $t = 3\tau$: $95.02\%$
-  - $t = 5\tau$: $99.33\%$
+
+  ```math
+  y(t) = 1 - e^{-t/\tau}
+  ```
+
+  - $t = 1\tau$: `63.21%`
+  - $t = 3\tau$: `95.02%`
+  - $t = 5\tau$: `99.33%`
 
 ### 4. Exact Zero-Order-Hold (ZOH) Discretization
 
@@ -207,7 +223,11 @@ Not every register is suited for a PT1 filter:
 - **Filtered (instantaneous analog quantities)**: Active/apparent/reactive power (`W`, `VA`, `VAR`), phase voltages (`V`), currents (`A`), grid frequency (`Hz`), power factor (`PF`), temperatures (`°C`), battery `SOC`/`SOH`/cell voltages, and per-string MPPT `V`/`A`/`W`.
 - **Never filtered (passed through raw)**:
   - **Cumulative energy counters** (`ac_energy_wh`, `total_imp_wh`, `total_exp_wh`): A PT1 is a **Type-0** system. On a constant-power load producing an energy ramp $E(t) = P \cdot t$, its Laplace transform error is:
-    $$E_{\text{err}}(s) = \bigl(1 - H(s)\bigr)\frac{P}{s^2} = \frac{\tau s}{1 + \tau s}\frac{P}{s^2} \;\xrightarrow{\;\text{Final Value Theorem}\;}\; e_\infty = \lim_{s \to 0} s E_{\text{err}}(s) = \tau \cdot P$$
+
+    ```math
+    E_{\text{err}}(s) = \bigl(1 - H(s)\bigr)\frac{P}{s^2} = \frac{\tau s}{1 + \tau s}\frac{P}{s^2} \;\xrightarrow{\;\text{Final Value Theorem}\;}\; e_\infty = \lim_{s \to 0} s E_{\text{err}}(s) = \tau \cdot P
+    ```
+
     Filtering energy counters would introduce a **permanent steady-state lag error proportional to power** and distort energy deltas across load transitions.
   - **Discrete states & diagnostics**: `ts_ms`, `op_state`, `has_storage`, `bat_cycles`, `bat_status`, `bat_alarm`, `mppt_count`, `rtt_ms`.
 
