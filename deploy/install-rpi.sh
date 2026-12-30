@@ -14,7 +14,7 @@ SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}"
 CONFIG_FILE="/etc/kostal_monitor.conf"
 
 REPO_URL="https://github.com/flottokarotto/kostalMonitor.git"
-BRANCH="main"
+BRANCH="master"
 INSTALL_DIR="/opt/kostalMonitor"
 DATA_DIR="/var/lib/kostal-monitor"
 HTTP_PORT="8080"
@@ -49,13 +49,13 @@ Options:
   --install-dir <dir>    Installation directory (default: /opt/kostalMonitor)
   --data-dir <dir>       SQLite database directory (default: /var/lib/kostal-monitor)
   --repo <url>           Git repository URL (default: GitHub origin)
-  --branch <branch>      Git branch or tag (default: main)
+  --branch <branch>      Git branch or tag (default: master)
   --skip-frontend        Skip Node.js install and Vite build (use existing web/dist)
   --uninstall            Stop service and remove app & unit (keeps DB & config)
   -h, --help             Show this help and exit
 
 Example:
-  curl -fsSL https://raw.githubusercontent.com/flottokarotto/kostalMonitor/main/deploy/install-rpi.sh \
+  curl -fsSL https://raw.githubusercontent.com/flottokarotto/kostalMonitor/master/deploy/install-rpi.sh \
     | sudo bash -s -- --inverter-host 192.168.1.50 --ksem-host 192.168.1.100
 EOF
 }

@@ -372,7 +372,7 @@ For 64-bit **Raspberry Pi OS / Debian / Ubuntu (`aarch64` or `x86_64`)**, use th
 ### One-Line Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/flottokarotto/kostalMonitor/main/deploy/install-rpi.sh \
+curl -fsSL https://raw.githubusercontent.com/flottokarotto/kostalMonitor/master/deploy/install-rpi.sh \
   | sudo bash -s -- --inverter-host 192.168.1.50 --ksem-host 192.168.1.100
 ```
 
