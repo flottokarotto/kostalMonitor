@@ -872,6 +872,40 @@ procedure Test_Kostal_Monitor is
          KSEM_Unit => 1);
       delay 0.35;
 
+      declare
+         Bad_S : Inverter_Sample :=
+           (Op_State   => 1,
+            AC_Power_W => 0.0,
+            AC_VA      => 0.0,
+            AC_VAR     => 27_041.0,
+            Valid      => True,
+            others     => <>);
+         Good_Day : Inverter_Sample :=
+           (Op_State   => 4,
+            AC_Power_W => 685.0,
+            AC_VA      => 746.0,
+            AC_VAR     => 377.0,
+            Valid      => True,
+            others     => <>);
+         Good_Standby : Inverter_Sample :=
+           (Op_State   => 1,
+            AC_Power_W => 0.0,
+            AC_VA      => 19.0,
+            AC_VAR     => 19.0,
+            Valid      => True,
+            others     => <>);
+      begin
+         Monitor.Modbus_Kostal.Sanitize_Sample (Bad_S);
+         Assert (Bad_S.AC_VAR = 0.0,
+                 "Sanitize_Sample clamps bogus OFF-state 27041 var to 0");
+         Monitor.Modbus_Kostal.Sanitize_Sample (Good_Day);
+         Assert (abs (Good_Day.AC_VAR - 377.0) < 0.001,
+                 "Sanitize_Sample preserves valid daytime reactive power");
+         Monitor.Modbus_Kostal.Sanitize_Sample (Good_Standby);
+         Assert (abs (Good_Standby.AC_VAR - 19.0) < 0.001,
+                 "Sanitize_Sample preserves valid small standby reactive power");
+      end;
+
       Monitor.Modbus_Kostal.Run_Poll_Once_Test
         ("127.0.0.1", Inv_Port, 71, Inv_Info, Inv_S, Inv_OK, Inv_St);
       Assert (Inv_OK, "Kostal poll succeeded (" & Inv_St'Image & ")");

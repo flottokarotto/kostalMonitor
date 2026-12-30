@@ -33,6 +33,9 @@ package Monitor.Modbus_Kostal is
          Monitor_Grid : Boolean);
    end Poller_Task;
 
+   --  Filter physically impossible standby/OFF firmware glitches (e.g. |Q| >> |S|)
+   procedure Sanitize_Sample (Sample : in out Inverter_Sample);
+
    --  Direct synchronous helpers (reused by integration tests)
    procedure Run_Poll_Once_Test
      (Host        : String;

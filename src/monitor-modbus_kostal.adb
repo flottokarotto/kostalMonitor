@@ -371,11 +371,28 @@ package body Monitor.Modbus_Kostal is
          end;
       end if;
 
+      Sanitize_Sample (Sample);
       Sample.RTT_Ms := Float (Integer_64'Max (0, Monitor.Time.Monotonic_Ms - T0));
       Sample.Valid  := True;
       Last_St := Success;
       return True;
    end Poll_Once;
+
+   ---------------------
+   -- Sanitize_Sample --
+   ---------------------
+
+   procedure Sanitize_Sample (Sample : in out Inverter_Sample) is
+      Max_S : constant Float :=
+        Float'Max (abs (Sample.AC_VA), abs (Sample.AC_Power_W));
+   begin
+      --  Power triangle bound: |Q| <= |S| (with generous tolerance for register skew).
+      --  PLENTICORE firmware can report bogus VAr (e.g. 0x69A1 = 27041 var) in OFF state
+      --  while reporting 0 W / 0 VA.
+      if abs (Sample.AC_VAR) > Max_S * 1.25 + 100.0 then
+         Sample.AC_VAR := 0.0;
+      end if;
+   end Sanitize_Sample;
 
    ------------------------
    -- Run_Poll_Once_Test --
