@@ -16,9 +16,9 @@ High-resolution real-time monitoring for **Kostal solar inverters** (PLENTICORE 
 
 ![KostalMonitor Overview](docs/screenshots/overview.jpg)
 
-### Inverter — MPPT Strings & Three-Phase Phasor Diagram
+### Phasor — Three-Phase Grid (KSEM) & Inverter (AC) Diagrams
 
-![KostalMonitor Inverter & Phasor Diagram](docs/screenshots/inverter.jpg)
+![KostalMonitor Three-Phase Phasor Diagrams](docs/screenshots/phasor.jpg)
 
 ## Prerequisites
 
