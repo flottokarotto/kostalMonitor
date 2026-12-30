@@ -14,6 +14,7 @@ package body Monitor.Database is
 
    use Ada_Sqlite_Thin;
    use Interfaces;
+   use type Ada_JSON.JSON_Value_Type;
 
    function Safe_File_Size (Path : String) return Unsigned_64 is
    begin
@@ -239,7 +240,6 @@ package body Monitor.Database is
             Exec (DB, "CREATE INDEX IF NOT EXISTS idx_inverter_ts ON inverter_samples (ts_ms);");
             Exec (DB, "CREATE INDEX IF NOT EXISTS idx_mppt_ts ON mppt_samples (ts_ms, string_id);");
             Exec (DB, "CREATE INDEX IF NOT EXISTS idx_ksem_ts ON ksem_samples (ts_ms);");
-            Exec (DB, "PRAGMA user_version = 2;");
             Exec (DB, "COMMIT;");
          exception
             when others =>
@@ -258,8 +258,31 @@ package body Monitor.Database is
          Exec (DB, "CREATE INDEX IF NOT EXISTS idx_inverter_ts ON inverter_samples (ts_ms);");
          Exec (DB, "CREATE INDEX IF NOT EXISTS idx_mppt_ts ON mppt_samples (ts_ms, string_id);");
          Exec (DB, "CREATE INDEX IF NOT EXISTS idx_ksem_ts ON ksem_samples (ts_ms);");
-         Exec (DB, "PRAGMA user_version = 2;");
       end if;
+
+      --  Schema v3: Power-quality & system event recorder table
+      Exec (DB,
+        "CREATE TABLE IF NOT EXISTS events (" &
+        "  id INTEGER PRIMARY KEY," &
+        "  event_uid TEXT UNIQUE NOT NULL," &
+        "  start_ts_ms INTEGER NOT NULL," &
+        "  end_ts_ms INTEGER," &
+        "  duration_ms INTEGER NOT NULL DEFAULT 0," &
+        "  source TEXT NOT NULL," &
+        "  event_type TEXT NOT NULL," &
+        "  channel TEXT NOT NULL," &
+        "  severity TEXT NOT NULL," &
+        "  threshold REAL," &
+        "  trigger_value REAL," &
+        "  peak_value REAL," &
+        "  peak_ts_ms INTEGER," &
+        "  unit TEXT," &
+        "  active INTEGER NOT NULL DEFAULT 1," &
+        "  trace_json TEXT" &
+        ");");
+      Exec (DB, "CREATE INDEX IF NOT EXISTS idx_events_start ON events (start_ts_ms);");
+      Exec (DB, "UPDATE events SET active = 0 WHERE active = 1;");
+      Exec (DB, "PRAGMA user_version = 3;");
 
       Close (DB);
    exception
@@ -330,8 +353,25 @@ package body Monitor.Database is
          "INSERT OR REPLACE INTO devices VALUES (?,?,?,?,?,?,?,?,?,?);",
          H.Stmt_Dev);
 
-      H.Inv_Rows  := Count_Table (H.DB, "SELECT COUNT(*) FROM inverter_samples;");
-      H.KSEM_Rows := Count_Table (H.DB, "SELECT COUNT(*) FROM ksem_samples;");
+      Prepare
+        (H.DB,
+         "INSERT INTO events (" &
+         "event_uid,start_ts_ms,end_ts_ms,duration_ms,source,event_type,channel," &
+         "severity,threshold,trigger_value,peak_value,peak_ts_ms,unit,active,trace_json" &
+         ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " &
+         "ON CONFLICT(event_uid) DO UPDATE SET " &
+         "end_ts_ms = excluded.end_ts_ms," &
+         "duration_ms = excluded.duration_ms," &
+         "severity = excluded.severity," &
+         "peak_value = excluded.peak_value," &
+         "peak_ts_ms = excluded.peak_ts_ms," &
+         "active = excluded.active," &
+         "trace_json = COALESCE(excluded.trace_json, events.trace_json);",
+         H.Stmt_Event);
+
+      H.Inv_Rows   := Count_Table (H.DB, "SELECT COUNT(*) FROM inverter_samples;");
+      H.KSEM_Rows  := Count_Table (H.DB, "SELECT COUNT(*) FROM ksem_samples;");
+      H.Event_Rows := Count_Table (H.DB, "SELECT COUNT(*) FROM events;");
    exception
       when others =>
          Close_Writer (H);
@@ -348,6 +388,7 @@ package body Monitor.Database is
       Finalize (H.Stmt_MPPT);
       Finalize (H.Stmt_KSEM);
       Finalize (H.Stmt_Dev);
+      Finalize (H.Stmt_Event);
       if H.DB /= null then
          begin
             Exec (H.DB, "PRAGMA wal_checkpoint(TRUNCATE);");
@@ -513,6 +554,120 @@ package body Monitor.Database is
       end;
    end Flush_Batch;
 
+   -------------------
+   -- Upsert_Events --
+   -------------------
+
+   procedure Upsert_Events
+     (H     : in out Writer_Handle;
+      Batch : Event_Record_Array)
+   is
+      Dummy : Integer;
+      pragma Unreferenced (Dummy);
+   begin
+      if Batch'Length = 0 then
+         return;
+      end if;
+
+      Exec (H.DB, "BEGIN IMMEDIATE;");
+      begin
+         for Ev of Batch loop
+            Reset (H.Stmt_Event);
+            Clear_Bindings (H.Stmt_Event);
+            Bind (H.Stmt_Event, 1, Ev.Event_UID);
+            Bind (H.Stmt_Event, 2, Ev.Start_Ts_Ms);
+            if Ev.End_Ts_Ms > 0 then
+               Bind (H.Stmt_Event, 3, Ev.End_Ts_Ms);
+            else
+               Bind_Null (H.Stmt_Event, 3);
+            end if;
+            Bind (H.Stmt_Event, 4, Ev.Duration_Ms);
+            Bind (H.Stmt_Event, 5, Ev.Source);
+            Bind (H.Stmt_Event, 6, Ev.Event_Type);
+            Bind (H.Stmt_Event, 7, Ev.Channel);
+            Bind (H.Stmt_Event, 8, Ev.Severity);
+            Bind_Opt_Float (H.Stmt_Event, 9, Ev.Threshold);
+            Bind_Opt_Float (H.Stmt_Event, 10, Ev.Trigger_Value);
+            Bind_Opt_Float (H.Stmt_Event, 11, Ev.Peak_Value);
+            if Ev.Peak_Ts_Ms > 0 then
+               Bind (H.Stmt_Event, 12, Ev.Peak_Ts_Ms);
+            else
+               Bind_Null (H.Stmt_Event, 12);
+            end if;
+            Bind (H.Stmt_Event, 13, Ev.Unit);
+            Bind (H.Stmt_Event, 14, Ev.Active);
+            if Length (Ev.Trace_JSON) > 0 then
+               Bind (H.Stmt_Event, 15, Ev.Trace_JSON);
+            else
+               Bind_Null (H.Stmt_Event, 15);
+            end if;
+            Dummy := Step (H.Stmt_Event);
+         end loop;
+         Exec (H.DB, "COMMIT;");
+         H.Event_Rows := Count_Table (H.DB, "SELECT COUNT(*) FROM events;");
+      exception
+         when others =>
+            begin
+               Exec (H.DB, "ROLLBACK;");
+            exception
+               when others =>
+                  null;
+            end;
+            raise;
+      end;
+   end Upsert_Events;
+
+   ------------------------
+   -- Enforce_Max_Events --
+   ------------------------
+
+   procedure Enforce_Max_Events
+     (H          : in out Writer_Handle;
+      Max_Events : Natural)
+   is
+      Limit  : constant Unsigned_64 := Unsigned_64 (Max_Events);
+      Actual : Unsigned_64;
+      Excess : Unsigned_64;
+      Cutoff : Integer_64 := 0;
+      Have_C : Boolean := False;
+      Stmt   : Sql_Statement := null;
+      Dummy  : Integer;
+      pragma Unreferenced (Dummy);
+   begin
+      if Max_Events = 0 or else H.Event_Rows <= Limit then
+         return;
+      end if;
+
+      Actual := Count_Table (H.DB, "SELECT COUNT(*) FROM events;");
+      if Actual <= Limit then
+         H.Event_Rows := Actual;
+         return;
+      end if;
+
+      Excess := Actual - Limit;
+      Prepare (H.DB, "SELECT id FROM events ORDER BY id ASC LIMIT 1 OFFSET ?;", Stmt);
+      Bind (Stmt, 1, Integer_64 (Excess - 1));
+      if Step (Stmt) = SQLITE_ROW then
+         Cutoff := Col_I64 (Stmt, 0);
+         Have_C := True;
+      end if;
+      Finalize (Stmt);
+
+      if Have_C then
+         Prepare (H.DB, "DELETE FROM events WHERE id <= ?;", Stmt);
+         Bind (Stmt, 1, Cutoff);
+         Dummy := Step (Stmt);
+         Finalize (Stmt);
+         H.Event_Rows := Limit;
+      else
+         H.Event_Rows := Actual;
+      end if;
+   exception
+      when others =>
+         Finalize (Stmt);
+         raise;
+   end Enforce_Max_Events;
+
    --------------------
    -- Prune_Old_Data --
    --------------------
@@ -540,8 +695,14 @@ package body Monitor.Database is
       Dummy := Step (Stmt);
       Finalize (Stmt);
 
-      H.Inv_Rows  := Count_Table (H.DB, "SELECT COUNT(*) FROM inverter_samples;");
-      H.KSEM_Rows := Count_Table (H.DB, "SELECT COUNT(*) FROM ksem_samples;");
+      Prepare (H.DB, "DELETE FROM events WHERE start_ts_ms < ? AND active = 0;", Stmt);
+      Bind (Stmt, 1, Cutoff_Ms);
+      Dummy := Step (Stmt);
+      Finalize (Stmt);
+
+      H.Inv_Rows   := Count_Table (H.DB, "SELECT COUNT(*) FROM inverter_samples;");
+      H.KSEM_Rows  := Count_Table (H.DB, "SELECT COUNT(*) FROM ksem_samples;");
+      H.Event_Rows := Count_Table (H.DB, "SELECT COUNT(*) FROM events;");
    exception
       when others =>
          Finalize (Stmt);
@@ -1208,6 +1369,215 @@ package body Monitor.Database is
          raise;
    end Query_Energy_Summary_JSON;
 
+   -----------------------
+   -- Query_Events_JSON --
+   -----------------------
+
+   function Query_Events_JSON
+     (DB_Path         : String;
+      From_Ms         : Monitor.Time.Timestamp_Ms;
+      To_Ms           : Monitor.Time.Timestamp_Ms;
+      Limit           : Positive := 200;
+      Severity_Filter : String := "";
+      Source_Filter   : String := "") return Unbounded_String
+   is
+      DB        : DB_Descriptor := null;
+      Stmt      : Sql_Statement := null;
+      Root      : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+      Sum_Obj   : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+      Arr       : Ada_JSON.JSON_Array := Ada_JSON.Empty_Array;
+      Total_Cnt : Integer_64 := 0;
+      Act_Cnt   : Integer_64 := 0;
+      Warn_Cnt  : Integer_64 := 0;
+      Crit_Cnt  : Integer_64 := 0;
+   begin
+      Open_Read_Only (DB, DB_Path);
+
+      Prepare
+        (DB,
+         "SELECT COUNT(*), " &
+         "COALESCE(SUM(CASE WHEN active = 1 THEN 1 ELSE 0 END), 0), " &
+         "COALESCE(SUM(CASE WHEN severity = 'warning' THEN 1 ELSE 0 END), 0), " &
+         "COALESCE(SUM(CASE WHEN severity = 'critical' THEN 1 ELSE 0 END), 0) " &
+         "FROM events WHERE start_ts_ms BETWEEN ? AND ?;",
+         Stmt);
+      Bind (Stmt, 1, From_Ms);
+      Bind (Stmt, 2, To_Ms);
+      if Step (Stmt) = SQLITE_ROW then
+         Total_Cnt := Col_I64 (Stmt, 0);
+         Act_Cnt   := Col_I64 (Stmt, 1);
+         Warn_Cnt  := Col_I64 (Stmt, 2);
+         Crit_Cnt  := Col_I64 (Stmt, 3);
+      end if;
+      Finalize (Stmt);
+
+      Prepare
+        (DB,
+         "SELECT id,event_uid,start_ts_ms,end_ts_ms,duration_ms,source,event_type," &
+         "channel,severity,threshold,trigger_value,peak_value,peak_ts_ms,unit,active," &
+         "CASE WHEN trace_json IS NOT NULL AND length(trace_json) > 2 THEN 1 ELSE 0 END " &
+         "FROM events WHERE start_ts_ms BETWEEN ? AND ? " &
+         "AND (? = '' OR severity = ?) AND (? = '' OR source = ?) " &
+         "ORDER BY id DESC LIMIT ?;",
+         Stmt);
+      Bind (Stmt, 1, From_Ms);
+      Bind (Stmt, 2, To_Ms);
+      Bind (Stmt, 3, Severity_Filter);
+      Bind (Stmt, 4, Severity_Filter);
+      Bind (Stmt, 5, Source_Filter);
+      Bind (Stmt, 6, Source_Filter);
+      Bind (Stmt, 7, Integer (Limit));
+
+      while Step (Stmt) = SQLITE_ROW loop
+         declare
+            Obj : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+         begin
+            Ada_JSON.Set_Field (Obj, "id", Ada_JSON.Int_64 (Col_I64 (Stmt, 0)));
+            Ada_JSON.Set_Field (Obj, "event_uid", String'(Column (Stmt, 1)));
+            Ada_JSON.Set_Field (Obj, "start_ts_ms", Ada_JSON.Int_64 (Col_I64 (Stmt, 2)));
+            if Is_Null (Stmt, 3) then
+               Ada_JSON.Set_Field (Obj, "end_ts_ms", Ada_JSON.JSON_Null);
+            else
+               Ada_JSON.Set_Field (Obj, "end_ts_ms", Ada_JSON.Int_64 (Col_I64 (Stmt, 3)));
+            end if;
+            Ada_JSON.Set_Field (Obj, "duration_ms", Ada_JSON.Int_64 (Col_I64 (Stmt, 4)));
+            Ada_JSON.Set_Field (Obj, "source", String'(Column (Stmt, 5)));
+            Ada_JSON.Set_Field (Obj, "event_type", String'(Column (Stmt, 6)));
+            Ada_JSON.Set_Field (Obj, "channel", String'(Column (Stmt, 7)));
+            Ada_JSON.Set_Field (Obj, "severity", String'(Column (Stmt, 8)));
+            Set_Opt_Col (Obj, "threshold", Stmt, 9, 3);
+            Set_Opt_Col (Obj, "trigger_value", Stmt, 10, 3);
+            Set_Opt_Col (Obj, "peak_value", Stmt, 11, 3);
+            if Is_Null (Stmt, 12) then
+               Ada_JSON.Set_Field (Obj, "peak_ts_ms", Ada_JSON.JSON_Null);
+            else
+               Ada_JSON.Set_Field (Obj, "peak_ts_ms", Ada_JSON.Int_64 (Col_I64 (Stmt, 12)));
+            end if;
+            Ada_JSON.Set_Field (Obj, "unit", String'(Column (Stmt, 13)));
+            Ada_JSON.Set_Field (Obj, "active", Col_I64 (Stmt, 14) /= 0);
+            Ada_JSON.Set_Field (Obj, "has_trace", Col_I64 (Stmt, 15) /= 0);
+            Ada_JSON.Append (Arr, Obj);
+         end;
+      end loop;
+      Finalize (Stmt);
+      Close (DB);
+
+      Ada_JSON.Set_Field (Root, "from_ms", Ada_JSON.Int_64 (From_Ms));
+      Ada_JSON.Set_Field (Root, "to_ms", Ada_JSON.Int_64 (To_Ms));
+      Ada_JSON.Set_Field (Sum_Obj, "total", Ada_JSON.Int_64 (Total_Cnt));
+      Ada_JSON.Set_Field (Sum_Obj, "active", Ada_JSON.Int_64 (Act_Cnt));
+      Ada_JSON.Set_Field (Sum_Obj, "warning", Ada_JSON.Int_64 (Warn_Cnt));
+      Ada_JSON.Set_Field (Sum_Obj, "critical", Ada_JSON.Int_64 (Crit_Cnt));
+      Ada_JSON.Set_Field (Root, "summary", Sum_Obj);
+      Ada_JSON.Set_Field (Root, "events", Arr);
+      return Ada_JSON.Write (Root, Compact => True);
+   exception
+      when others =>
+         Finalize (Stmt);
+         Close (DB);
+         raise;
+   end Query_Events_JSON;
+
+   ----------------------------
+   -- Query_Event_Trace_JSON --
+   ----------------------------
+
+   function Query_Event_Trace_JSON
+     (DB_Path  : String;
+      Event_Id : Interfaces.Integer_64) return Unbounded_String
+   is
+      DB   : DB_Descriptor := null;
+      Stmt : Sql_Statement := null;
+      Root : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+   begin
+      Open_Read_Only (DB, DB_Path);
+      Prepare
+        (DB,
+         "SELECT id,event_uid,start_ts_ms,end_ts_ms,duration_ms,source,event_type," &
+         "channel,severity,threshold,trigger_value,peak_value,peak_ts_ms,unit,active,trace_json " &
+         "FROM events WHERE id = ? LIMIT 1;",
+         Stmt);
+      Bind (Stmt, 1, Event_Id);
+
+      if Step (Stmt) /= SQLITE_ROW then
+         Finalize (Stmt);
+         Close (DB);
+         return Monitor.JSON.Error_JSON ("Event not found");
+      end if;
+
+      Ada_JSON.Set_Field (Root, "id", Ada_JSON.Int_64 (Col_I64 (Stmt, 0)));
+      Ada_JSON.Set_Field (Root, "event_uid", String'(Column (Stmt, 1)));
+      Ada_JSON.Set_Field (Root, "start_ts_ms", Ada_JSON.Int_64 (Col_I64 (Stmt, 2)));
+      if Is_Null (Stmt, 3) then
+         Ada_JSON.Set_Field (Root, "end_ts_ms", Ada_JSON.JSON_Null);
+      else
+         Ada_JSON.Set_Field (Root, "end_ts_ms", Ada_JSON.Int_64 (Col_I64 (Stmt, 3)));
+      end if;
+      Ada_JSON.Set_Field (Root, "duration_ms", Ada_JSON.Int_64 (Col_I64 (Stmt, 4)));
+      Ada_JSON.Set_Field (Root, "source", String'(Column (Stmt, 5)));
+      Ada_JSON.Set_Field (Root, "event_type", String'(Column (Stmt, 6)));
+      Ada_JSON.Set_Field (Root, "channel", String'(Column (Stmt, 7)));
+      Ada_JSON.Set_Field (Root, "severity", String'(Column (Stmt, 8)));
+      Set_Opt_Col (Root, "threshold", Stmt, 9, 3);
+      Set_Opt_Col (Root, "trigger_value", Stmt, 10, 3);
+      Set_Opt_Col (Root, "peak_value", Stmt, 11, 3);
+      if Is_Null (Stmt, 12) then
+         Ada_JSON.Set_Field (Root, "peak_ts_ms", Ada_JSON.JSON_Null);
+      else
+         Ada_JSON.Set_Field (Root, "peak_ts_ms", Ada_JSON.Int_64 (Col_I64 (Stmt, 12)));
+      end if;
+      Ada_JSON.Set_Field (Root, "unit", String'(Column (Stmt, 13)));
+      Ada_JSON.Set_Field (Root, "active", Col_I64 (Stmt, 14) /= 0);
+
+      declare
+         Trace_Out : Ada_JSON.JSON_Array := Ada_JSON.Empty_Array;
+      begin
+         if not Is_Null (Stmt, 15) then
+            declare
+               Raw_T : constant String := Column (Stmt, 15);
+               Res   : constant Ada_JSON.Read_Result := Ada_JSON.Read (Raw_T);
+            begin
+               if Res.Success and then Ada_JSON.Kind (Res.Value) = Ada_JSON.JSON_Array_Type then
+                  declare
+                     Pairs : constant Ada_JSON.JSON_Array := Ada_JSON.Get (Res.Value);
+                  begin
+                     for I in 1 .. Ada_JSON.Length (Pairs) loop
+                        declare
+                           P_Val : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Pairs, I);
+                        begin
+                           if Ada_JSON.Kind (P_Val) = Ada_JSON.JSON_Array_Type
+                             and then Ada_JSON.Length (Ada_JSON.JSON_Array'(Ada_JSON.Get (P_Val))) >= 2
+                           then
+                              declare
+                                 P_Arr : constant Ada_JSON.JSON_Array := Ada_JSON.Get (P_Val);
+                                 Pt    : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+                                 T_V   : constant Ada_JSON.JSON_Value := Ada_JSON.Get (P_Arr, 1);
+                                 Y_V   : constant Ada_JSON.JSON_Value := Ada_JSON.Get (P_Arr, 2);
+                              begin
+                                 Ada_JSON.Set_Field (Pt, "ts_ms", Ada_JSON.Int_64'(Ada_JSON.Get (T_V)));
+                                 Ada_JSON.Set_Field (Pt, "value", Long_Float'(Ada_JSON.Get (Y_V)));
+                                 Ada_JSON.Append (Trace_Out, Pt);
+                              end;
+                           end if;
+                        end;
+                     end loop;
+                  end;
+               end if;
+            end;
+         end if;
+         Ada_JSON.Set_Field (Root, "trace", Trace_Out);
+      end;
+
+      Finalize (Stmt);
+      Close (DB);
+      return Ada_JSON.Write (Root, Compact => True);
+   exception
+      when others =>
+         Finalize (Stmt);
+         Close (DB);
+         raise;
+   end Query_Event_Trace_JSON;
+
    ----------------
    -- Export_CSV --
    ----------------
@@ -1250,6 +1620,13 @@ package body Monitor.Database is
               (DB,
                "SELECT ts_ms,string_id,voltage_v,current_a,power_w,state " &
                "FROM mppt_samples WHERE ts_ms BETWEEN ? AND ? ORDER BY ts_ms ASC, sample_id ASC, string_id ASC;",
+               Stmt);
+         when Table_Events =>
+            Prepare
+              (DB,
+               "SELECT id,start_ts_ms,end_ts_ms,duration_ms,source,event_type,channel," &
+               "severity,threshold,trigger_value,peak_value,peak_ts_ms,unit,active " &
+               "FROM events WHERE start_ts_ms BETWEEN ? AND ? ORDER BY id ASC;",
                Stmt);
       end case;
 
@@ -1330,6 +1707,12 @@ package body Monitor.Database is
       Prepare (DB, "SELECT COUNT(*) FROM mppt_samples;", Stmt);
       if Step (Stmt) = SQLITE_ROW then
          Stats.MPPT_Rows := Unsigned_64 (Integer_64'Max (0, Col_I64 (Stmt, 0)));
+      end if;
+      Finalize (Stmt);
+
+      Prepare (DB, "SELECT COUNT(*) FROM events;", Stmt);
+      if Step (Stmt) = SQLITE_ROW then
+         Stats.Event_Rows := Unsigned_64 (Integer_64'Max (0, Col_I64 (Stmt, 0)));
       end if;
       Finalize (Stmt);
       Close (DB);

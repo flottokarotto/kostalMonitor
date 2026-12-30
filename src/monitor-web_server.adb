@@ -228,6 +228,33 @@ package body Monitor.Web_Server is
               (Monitor.Database.Query_Energy_Summary_JSON (DB_Path, Days));
          end;
 
+      elsif URI = "/api/events" then
+         declare
+            From_Ms  : constant Integer_64 :=
+              Parse_I64_Param (Params, "from", Now - 86_400_000);
+            To_Ms    : constant Integer_64 :=
+              Parse_I64_Param (Params, "to", Now);
+            Limit    : constant Positive :=
+              Parse_Pos_Param (Params, "limit", 200, 1000);
+            Severity : constant String := AWS.Parameters.Get (Params, "severity");
+            Source   : constant String := AWS.Parameters.Get (Params, "source");
+         begin
+            return JSON_Response
+              (Monitor.Database.Query_Events_JSON
+                 (DB_Path, From_Ms, To_Ms, Limit, Severity, Source));
+         end;
+
+      elsif URI = "/api/events/trace" then
+         declare
+            Ev_Id : constant Integer_64 := Parse_I64_Param (Params, "id", 0);
+         begin
+            if Ev_Id <= 0 then
+               return Error_JSON ("Missing or invalid event id", AWS.Messages.S400);
+            end if;
+            return JSON_Response
+              (Monitor.Database.Query_Event_Trace_JSON (DB_Path, Ev_Id));
+         end;
+
       elsif URI = "/api/status" then
          declare
             Snap : constant Monitor.Types.Live_Snapshot :=
@@ -247,7 +274,9 @@ package body Monitor.Web_Server is
                   KSEM_Tau_Ms    => Curr_Cfg.KSEM_Filter_Tau_Ms,
                   DB_Path        => DB_Path,
                   Retention_Days => Curr_Cfg.Retention_Days,
-                  Max_Samples    => Curr_Cfg.Max_Samples));
+                  Max_Samples    => Curr_Cfg.Max_Samples,
+                  Max_Events     => Curr_Cfg.Max_Events,
+                  Thresholds     => Curr_Cfg.Events));
          end;
 
       elsif URI = "/api/export.csv" then
@@ -266,6 +295,9 @@ package body Monitor.Web_Server is
             elsif Tbl_S = "mppt" then
                Tbl  := Monitor.Database.Table_MPPT;
                Name := To_Unbounded_String ("kostal_mppt.csv");
+            elsif Tbl_S = "events" then
+               Tbl  := Monitor.Database.Table_Events;
+               Name := To_Unbounded_String ("kostal_events.csv");
             elsif Tbl_S = "ksem" or else Tbl_S = "" then
                Tbl  := Monitor.Database.Table_KSEM;
                Name := To_Unbounded_String ("kostal_ksem.csv");

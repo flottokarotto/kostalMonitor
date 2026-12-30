@@ -8,11 +8,14 @@ with Monitor.Types; use Monitor.Types;
 
 package Monitor.State is
 
-   Queue_Capacity : constant := 512;
+   Queue_Capacity       : constant := 512;
+   Event_Queue_Capacity : constant := 128;
 
    type Inv_Ring_Index is mod Queue_Capacity;
+   type Ev_Ring_Index is mod Event_Queue_Capacity;
    type Inv_Ring_Array is array (Inv_Ring_Index) of Inverter_Sample;
    type KSEM_Ring_Array is array (Inv_Ring_Index) of KSEM_Sample;
+   type Ev_Ring_Array is array (Ev_Ring_Index) of Event_Record;
 
    protected Live_State is
       procedure Initialize
@@ -34,16 +37,23 @@ package Monitor.State is
       procedure Push_Inverter (Sample : Inverter_Sample; Persist : Boolean := True);
       procedure Push_KSEM (Sample : KSEM_Sample; Persist : Boolean := True);
 
+      --  Event recorder queue & active event counters
+      procedure Push_Event (Ev : Event_Record);
+      procedure Set_Active_Event_Count (Is_KSEM : Boolean; Count : Natural);
+
       --  Poller status updates
       procedure Set_Inverter_Stats (Stats : Poller_Stats);
       procedure Set_KSEM_Stats (Stats : Poller_Stats);
 
-      --  Drain queued samples for batched SQLite inserts
+      --  Drain queued samples & events for batched SQLite inserts
       procedure Drain_Inverter
         (Target : out Inverter_Sample_Array;
          Count  : out Natural);
       procedure Drain_KSEM
         (Target : out KSEM_Sample_Array;
+         Count  : out Natural);
+      procedure Drain_Events
+        (Target : out Event_Record_Array;
          Count  : out Natural);
 
       --  Snapshot for /api/live
@@ -79,6 +89,13 @@ package Monitor.State is
       KSEM_Tail    : Inv_Ring_Index := 0;
       KSEM_Count   : Natural := 0;
       KSEM_Dropped : Interfaces.Unsigned_64 := 0;
+
+      Ev_Buf       : Ev_Ring_Array;
+      Ev_Head      : Ev_Ring_Index := 0;
+      Ev_Tail      : Ev_Ring_Index := 0;
+      Ev_Count     : Natural := 0;
+      Active_Inv_Events  : Natural := 0;
+      Active_KSEM_Events : Natural := 0;
    end Live_State;
 
 end Monitor.State;

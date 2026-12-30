@@ -103,6 +103,34 @@ package body Monitor.State is
          end if;
       end Push_KSEM;
 
+      ----------------
+      -- Push_Event --
+      ----------------
+
+      procedure Push_Event (Ev : Event_Record) is
+      begin
+         if Ev_Count = Event_Queue_Capacity then
+            Ev_Tail  := Ev_Tail + 1;
+            Ev_Count := Ev_Count - 1;
+         end if;
+         Ev_Buf (Ev_Head) := Ev;
+         Ev_Head          := Ev_Head + 1;
+         Ev_Count         := Ev_Count + 1;
+      end Push_Event;
+
+      ----------------------------
+      -- Set_Active_Event_Count --
+      ----------------------------
+
+      procedure Set_Active_Event_Count (Is_KSEM : Boolean; Count : Natural) is
+      begin
+         if Is_KSEM then
+            Active_KSEM_Events := Count;
+         else
+            Active_Inv_Events := Count;
+         end if;
+      end Set_Active_Event_Count;
+
       ------------------------
       -- Set_Inverter_Stats --
       ------------------------
@@ -158,6 +186,24 @@ package body Monitor.State is
       end Drain_KSEM;
 
       ------------------
+      -- Drain_Events --
+      ------------------
+
+      procedure Drain_Events
+        (Target : out Event_Record_Array;
+         Count  : out Natural)
+      is
+         N : constant Natural := Natural'Min (Ev_Count, Target'Length);
+      begin
+         Count := N;
+         for I in 0 .. N - 1 loop
+            Target (Target'First + I) := Ev_Buf (Ev_Tail);
+            Ev_Tail                   := Ev_Tail + 1;
+         end loop;
+         Ev_Count := Ev_Count - N;
+      end Drain_Events;
+
+      ------------------
       -- Get_Snapshot --
       ------------------
 
@@ -175,6 +221,7 @@ package body Monitor.State is
          Snap.KSEM_Stats    := KSEM_Stats_Data;
          Snap.Dropped_Inv   := Inv_Dropped;
          Snap.Dropped_KSEM  := KSEM_Dropped;
+         Snap.Active_Events := Active_Inv_Events + Active_KSEM_Events;
          Snap.Derived       := Compute_Derived (Latest_Inv, Latest_KSEM);
          return Snap;
       end Get_Snapshot;

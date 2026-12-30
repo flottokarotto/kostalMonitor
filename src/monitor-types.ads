@@ -123,6 +123,35 @@ package Monitor.Types is
       Efficiency_Pct       : Float := 0.0;
    end record;
 
+   type Event_Thresholds is record
+      Voltage_High_V        : Float := 253.0;  --  230 V + 10% (EN 50160)
+      Voltage_Low_V         : Float := 207.0;  --  230 V - 10% (EN 50160)
+      Voltage_Unbalance_Pct : Float := 2.0;    --  Phase voltage unbalance (%)
+      Freq_High_Hz          : Float := 50.20;  --  VDE-AR-N 4105 primary threshold
+      Freq_Low_Hz           : Float := 49.80;  --  VDE-AR-N 4105 primary threshold
+      Temp_High_C           : Float := 70.0;   --  Inverter cabinet/heatsink warning
+   end record;
+
+   type Event_Record is record
+      Event_UID     : Unbounded_String;
+      Start_Ts_Ms   : Monitor.Time.Timestamp_Ms := 0;
+      End_Ts_Ms     : Monitor.Time.Timestamp_Ms := 0;   --  0 = still active (SQL NULL)
+      Duration_Ms   : Interfaces.Integer_64 := 0;
+      Source        : Unbounded_String;                 --  "ksem" | "inverter"
+      Event_Type    : Unbounded_String;
+      Channel       : Unbounded_String;
+      Severity      : Unbounded_String;                 --  "warning" | "critical"
+      Threshold     : Float := 0.0;
+      Trigger_Value : Float := 0.0;
+      Peak_Value    : Float := 0.0;
+      Peak_Ts_Ms    : Monitor.Time.Timestamp_Ms := 0;
+      Unit          : Unbounded_String;
+      Active        : Boolean := True;
+      Trace_JSON    : Unbounded_String;
+   end record;
+
+   type Event_Record_Array is array (Positive range <>) of Event_Record;
+
    type Live_Snapshot is record
       Now_Ms        : Monitor.Time.Timestamp_Ms := 0;
       Start_Time_Ms : Monitor.Time.Timestamp_Ms := 0;
@@ -135,6 +164,7 @@ package Monitor.Types is
       KSEM_Stats    : Poller_Stats;
       Dropped_Inv   : Interfaces.Unsigned_64 := 0;
       Dropped_KSEM  : Interfaces.Unsigned_64 := 0;
+      Active_Events : Natural := 0;
       Derived       : Derived_Metrics;
    end record;
 
@@ -145,6 +175,7 @@ package Monitor.Types is
       Inverter_Rows : Interfaces.Unsigned_64 := 0;
       KSEM_Rows     : Interfaces.Unsigned_64 := 0;
       MPPT_Rows     : Interfaces.Unsigned_64 := 0;
+      Event_Rows    : Interfaces.Unsigned_64 := 0;
       Earliest_Ms   : Monitor.Time.Timestamp_Ms := 0;
       Latest_Ms     : Monitor.Time.Timestamp_Ms := 0;
       File_Bytes    : Interfaces.Unsigned_64 := 0;

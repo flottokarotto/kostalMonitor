@@ -45,6 +45,8 @@ package Monitor.JSON is
       KSEM_Tau_Ms    : Natural;
       DB_Path        : String;
       Retention_Days : Natural;
-      Max_Samples    : Natural) return Unbounded_String;
+      Max_Samples    : Natural;
+      Max_Events     : Natural;
+      Thresholds     : Event_Thresholds) return Unbounded_String;
 
 end Monitor.JSON;

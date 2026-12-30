@@ -49,6 +49,19 @@ package body Monitor.Config is
       return Positive (N);
    end Parse_Positive;
 
+   function Parse_Float (Val : String; Name : String) return Float is
+      F : Float;
+   begin
+      F := Float'Value (Val);
+      if not F'Valid then
+         raise Config_Error with "Invalid floating-point value for " & Name & ": " & Val;
+      end if;
+      return F;
+   exception
+      when Constraint_Error =>
+         raise Config_Error with "Invalid floating-point value for " & Name & ": " & Val;
+   end Parse_Float;
+
    procedure Apply_Key_Value
      (Cfg : in out App_Config;
       Key : String;
@@ -89,6 +102,20 @@ package body Monitor.Config is
          Cfg.Retention_Days := Parse_Natural (V, K);
       elsif K = "max_samples" or else K = "max-samples" then
          Cfg.Max_Samples := Parse_Natural (V, K);
+      elsif K = "max_events" or else K = "max-events" then
+         Cfg.Max_Events := Parse_Natural (V, K);
+      elsif K = "event_v_high" or else K = "event-v-high" then
+         Cfg.Events.Voltage_High_V := Parse_Float (V, K);
+      elsif K = "event_v_low" or else K = "event-v-low" then
+         Cfg.Events.Voltage_Low_V := Parse_Float (V, K);
+      elsif K = "event_v_unbalance" or else K = "event-v-unbalance" then
+         Cfg.Events.Voltage_Unbalance_Pct := Parse_Float (V, K);
+      elsif K = "event_f_high" or else K = "event-f-high" then
+         Cfg.Events.Freq_High_Hz := Parse_Float (V, K);
+      elsif K = "event_f_low" or else K = "event-f-low" then
+         Cfg.Events.Freq_Low_Hz := Parse_Float (V, K);
+      elsif K = "event_temp_high" or else K = "event-temp-high" then
+         Cfg.Events.Temp_High_C := Parse_Float (V, K);
       elsif K = "http_host" or else K = "http-host" then
          Cfg.HTTP_Host := To_Unbounded_String (V);
       elsif K = "http_port" or else K = "http-port" then
@@ -225,6 +252,20 @@ package body Monitor.Config is
                Cfg.Retention_Days := Parse_Natural (Next_Arg (Arg), Arg);
             elsif Arg = "--max-samples" then
                Cfg.Max_Samples := Parse_Natural (Next_Arg (Arg), Arg);
+            elsif Arg = "--max-events" then
+               Cfg.Max_Events := Parse_Natural (Next_Arg (Arg), Arg);
+            elsif Arg = "--event-v-high" then
+               Cfg.Events.Voltage_High_V := Parse_Float (Next_Arg (Arg), Arg);
+            elsif Arg = "--event-v-low" then
+               Cfg.Events.Voltage_Low_V := Parse_Float (Next_Arg (Arg), Arg);
+            elsif Arg = "--event-v-unbalance" then
+               Cfg.Events.Voltage_Unbalance_Pct := Parse_Float (Next_Arg (Arg), Arg);
+            elsif Arg = "--event-f-high" then
+               Cfg.Events.Freq_High_Hz := Parse_Float (Next_Arg (Arg), Arg);
+            elsif Arg = "--event-f-low" then
+               Cfg.Events.Freq_Low_Hz := Parse_Float (Next_Arg (Arg), Arg);
+            elsif Arg = "--event-temp-high" then
+               Cfg.Events.Temp_High_C := Parse_Float (Next_Arg (Arg), Arg);
             elsif Arg = "--http-host" then
                Cfg.HTTP_Host := To_Unbounded_String (Next_Arg (Arg));
             elsif Arg = "--http-port" then
@@ -283,7 +324,14 @@ package body Monitor.Config is
       Put_Line ("  --db <path>                  SQLite database path (default: kostal_monitor.db)");
       Put_Line ("  --flush-ms <ms>              SQLite batch flush interval (default: 1000)");
       Put_Line ("  --retention-days <days>      Delete rows older than N days (0 = unlimited)");
-      Put_Line ("  --max-samples <n>            Max rows per table before ring-buffer eviction (0 = unlimited, default: 2000000)");
+      Put_Line ("  --max-samples <n>               Max rows per table before eviction (0 = unlimited, default: 2000000)");
+      Put_Line ("  --max-events <n>                Max recorded events before eviction (0 = unlimited, default: 10000)");
+      Put_Line ("  --event-v-high <V>              Over-voltage threshold in V (default: 253.0)");
+      Put_Line ("  --event-v-low <V>               Under-voltage threshold in V (default: 207.0)");
+      Put_Line ("  --event-v-unbalance <pct>       Voltage unbalance threshold in % (default: 2.0)");
+      Put_Line ("  --event-f-high <Hz>             Over-frequency threshold in Hz (default: 50.20)");
+      Put_Line ("  --event-f-low <Hz>              Under-frequency threshold in Hz (default: 49.80)");
+      Put_Line ("  --event-temp-high <C>           Inverter over-temp threshold in C (default: 70.0)");
       Put_Line ("  --http-host <ip>             HTTP bind address (default: 0.0.0.0)");
       Put_Line ("  --http-port <port>           HTTP server port (default: 8080)");
       Put_Line ("  --web-root <dir>             Static React bundle directory (default: web/dist)");

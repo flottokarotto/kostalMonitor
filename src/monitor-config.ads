@@ -3,6 +3,7 @@
 --  SPDX-License-Identifier: MIT
 
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Monitor.Types;
 
 package Monitor.Config is
 
@@ -33,8 +34,10 @@ package Monitor.Config is
 
       DB_Path              : Unbounded_String := To_Unbounded_String ("kostal_monitor.db");
       Flush_Interval_Ms    : Positive := 1000;
-      Retention_Days       : Natural := 0;
+      Retention_Days          : Natural := 0;
       Max_Samples             : Natural := 2_000_000;
+      Max_Events              : Natural := 10_000;
+      Events                  : Monitor.Types.Event_Thresholds;
 
       HTTP_Host            : Unbounded_String := To_Unbounded_String ("0.0.0.0");
       HTTP_Port            : Positive := 8080;

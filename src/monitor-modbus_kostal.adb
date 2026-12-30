@@ -18,6 +18,7 @@ with Ada_Modbus.Energy.SunSpec.Storage;
 with Ada_Modbus.Energy.SunSpec.Battery;
 with Ada_Modbus.Scaling;
 
+with Monitor.Events;
 with Monitor.Filter;
 with Monitor.State;
 with Monitor.Time;
@@ -436,9 +437,30 @@ package body Monitor.Modbus_Kostal is
       Filter         : Monitor.Filter.Inverter_PT1;
       First_Persist  : Boolean := True;
       Last_Persist_M : Integer_64 := 0;
+      Ev_Rec         : Monitor.Events.Inverter_Recorder;
+      Ev_Cfg         : Event_Thresholds;
+      Mon_Grid       : Boolean := False;
+      Ev_Buf         : Event_Record_Array (1 .. Monitor.Events.Max_Emit_Per_Update);
+      Ev_Cnt         : Natural := 0;
       St             : Status;
+
+      procedure Push_Emitted is
+      begin
+         for I in 1 .. Ev_Cnt loop
+            Monitor.State.Live_State.Push_Event (Ev_Buf (I));
+         end loop;
+         Monitor.State.Live_State.Set_Active_Event_Count
+           (Is_KSEM => False, Count => Monitor.Events.Active_Count (Ev_Rec));
+      end Push_Emitted;
    begin
-      accept Start;
+      accept Start
+        (Thresholds   : Event_Thresholds;
+         Monitor_Grid : Boolean)
+      do
+         Ev_Cfg   := Thresholds;
+         Mon_Grid := Monitor_Grid;
+      end Start;
+      Monitor.Events.Init (Ev_Rec, Ev_Cfg, Mon_Grid, Post_Points => 5);
       Stats.Enabled := True;
       Monitor.State.Live_State.Set_Inverter_Stats (Stats);
 
@@ -478,6 +500,9 @@ package body Monitor.Modbus_Kostal is
                   Win_Cnt       := 0;
                   First_Persist := True;
                   Monitor.Filter.Reset (Filter);
+                  Monitor.Events.Notify_Connection
+                    (Ev_Rec, True, Monitor.Time.Now_Ms, Monitor.Time.Monotonic_Ms, Ev_Buf, Ev_Cnt);
+                  Push_Emitted;
 
                   while not Monitor.State.Live_State.Is_Shutdown loop
                      declare
@@ -504,6 +529,10 @@ package body Monitor.Modbus_Kostal is
                               end if;
                            end;
 
+                           --  Event detection ALWAYS runs on the raw pre-PT1 sample
+                           Monitor.Events.Process_Inverter (Ev_Rec, S, Now_M, Ev_Buf, Ev_Cnt);
+                           Push_Emitted;
+
                            Monitor.Filter.Update (Filter, S, Now_M, Filter_Tau_Ms, Filtered);
 
                            Persist := First_Persist
@@ -524,6 +553,10 @@ package body Monitor.Modbus_Kostal is
                            Monitor.State.Live_State.Push_Inverter (Filtered, Persist => Persist);
                            Monitor.State.Live_State.Set_Inverter_Stats (Stats);
                         else
+                           Monitor.Events.Notify_Connection
+                             (Ev_Rec, False, Monitor.Time.Now_Ms, Monitor.Time.Monotonic_Ms,
+                              Ev_Buf, Ev_Cnt);
+                           Push_Emitted;
                            Stats.Connected   := False;
                            Stats.Error_Count := Stats.Error_Count + 1;
                            Stats.Last_Error  := To_Unbounded_String ("Poll failed: " & St'Image);
@@ -554,6 +587,10 @@ package body Monitor.Modbus_Kostal is
                Backoff := Natural'Min (Backoff * 2, 15_000);
          end;
       end loop;
+
+      Monitor.Events.Flush_All
+        (Ev_Rec, Monitor.Time.Now_Ms, Monitor.Time.Monotonic_Ms, Ev_Buf, Ev_Cnt);
+      Push_Emitted;
    end Poller_Task;
 
 end Monitor.Modbus_Kostal;

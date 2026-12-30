@@ -14,6 +14,7 @@ with Ada_JSON;
 with Ada_Modbus;
 with Ada_Sqlite_Thin;
 with Monitor.Database;
+with Monitor.Events;
 with Monitor.Filter;
 with Monitor.JSON;
 with Monitor.Modbus_Kostal;
@@ -633,8 +634,8 @@ procedure Test_Kostal_Monitor is
          Monitor.Database.Initialize_Schema (Tmp_DB);
 
          Ada_Sqlite_Thin.Open (Raw_DB, Tmp_DB, Busy_Timeout => 5000);
-         Assert (Ada_Sqlite_Thin.Get_Schema_User_Version (Raw_DB) = "2",
-                 "Migration updated PRAGMA user_version to 2");
+         Assert (Ada_Sqlite_Thin.Get_Schema_User_Version (Raw_DB) = "3",
+                 "Migration updated PRAGMA user_version to 3");
          Ada_Sqlite_Thin.Close (Raw_DB);
 
          declare
@@ -675,6 +676,177 @@ procedure Test_Kostal_Monitor is
 
       Cleanup_DB;
    end Test_Clock_Jump_And_Migration;
+
+   procedure Test_Event_Recorder is
+      KR     : Monitor.Events.KSEM_Recorder;
+      IR     : Monitor.Events.Inverter_Recorder;
+      Thr    : Event_Thresholds;
+      Buf    : Event_Record_Array (1 .. Monitor.Events.Max_Emit_Per_Update);
+      Cnt    : Natural;
+      Base_T : constant Monitor.Time.Timestamp_Ms := Monitor.Time.Now_Ms - 60_000;
+      K      : KSEM_Sample;
+      Inv    : Inverter_Sample;
+      W      : Monitor.Database.Writer_Handle;
+      Trace_Ev_UID : Unbounded_String;
+   begin
+      Put_Line ("--- Raw Event Recorder & Trace Persistence Tests ---");
+      Cleanup_DB;
+      Monitor.Database.Initialize_Schema (Tmp_DB);
+      Monitor.Database.Open_Writer (W, Tmp_DB);
+
+      Monitor.Events.Init (KR, Thr, Post_Points => 2);
+      Monitor.Events.Init (IR, Thr, Monitor_Grid => False, Post_Points => 2);
+
+      --  1. Nominal samples produce zero events (build pre-trigger ring)
+      for I in 1 .. 5 loop
+         K := (Ts_Ms        => Base_T + Integer_64 (I) * 200,
+               Frequency_Hz => 50.00,
+               L1           => (Voltage_V => 230.0, others => <>),
+               L2           => (Voltage_V => 230.0, others => <>),
+               L3           => (Voltage_V => 230.0, others => <>),
+               Valid        => True,
+               others       => <>);
+         Monitor.Events.Process_KSEM (KR, K, Integer_64 (I) * 200, Buf, Cnt);
+         Assert (Cnt = 0 or else I /= 5, "Nominal KSEM sample emits no events");
+      end loop;
+
+      --  2. Over-voltage trigger (> 253 V) -> warning, then hysteresis holds at 252 V
+      K.Ts_Ms        := Base_T + 1200;
+      K.L1.Voltage_V := 254.0;
+      Monitor.Events.Process_KSEM (KR, K, 1200, Buf, Cnt);
+      Assert (Cnt >= 1 and then To_String (Buf (1).Event_Type) = "over_voltage"
+              and then To_String (Buf (1).Channel) = "L1"
+              and then To_String (Buf (1).Severity) = "warning"
+              and then Buf (1).Active,
+              "Over-voltage > 253 V triggers active L1 warning");
+      Trace_Ev_UID := Buf (1).Event_UID;
+      Monitor.Database.Upsert_Events (W, Buf (1 .. Cnt));
+
+      --  Inside hysteresis band (252 V > 251 V clear limit): must stay active
+      K.Ts_Ms        := Base_T + 1400;
+      K.L1.Voltage_V := 252.0;
+      Monitor.Events.Process_KSEM (KR, K, 1400, Buf, Cnt);
+      Assert (Monitor.Events.Active_Count (KR) >= 1,
+              "Hysteresis keeps L1 over-voltage active at 252 V");
+
+      --  Escalate to critical (>= 264.5 V)
+      K.Ts_Ms        := Base_T + 1600;
+      K.L1.Voltage_V := 265.0;
+      Monitor.Events.Process_KSEM (KR, K, 1600, Buf, Cnt);
+      Assert (Cnt >= 1 and then To_String (Buf (1).Severity) = "critical",
+              "Over-voltage >= 264.5 V escalates to critical");
+      Monitor.Database.Upsert_Events (W, Buf (1 .. Cnt));
+
+      --  Clear below 251 V + 2 post-trigger samples finalize trace_json
+      K.Ts_Ms        := Base_T + 1800;
+      K.L1.Voltage_V := 249.0;
+      Monitor.Events.Process_KSEM (KR, K, 1800, Buf, Cnt);
+      Monitor.Database.Upsert_Events (W, Buf (1 .. Cnt));
+
+      K.Ts_Ms        := Base_T + 2000;
+      K.L1.Voltage_V := 230.0;
+      Monitor.Events.Process_KSEM (KR, K, 2000, Buf, Cnt);
+      Monitor.Database.Upsert_Events (W, Buf (1 .. Cnt));
+
+      K.Ts_Ms        := Base_T + 2200;
+      K.L1.Voltage_V := 230.0;
+      Monitor.Events.Process_KSEM (KR, K, 2200, Buf, Cnt);
+      declare
+         Found_Trace : Boolean := False;
+      begin
+         for I in 1 .. Cnt loop
+            if Buf (I).Event_UID = Trace_Ev_UID
+              and then Length (Buf (I).Trace_JSON) > 10
+              and then not Buf (I).Active
+            then
+               Found_Trace := True;
+            end if;
+         end loop;
+         Assert (Found_Trace, "Over-voltage emits finalized pre/during/post trace_json");
+         Monitor.Database.Upsert_Events (W, Buf (1 .. Cnt));
+      end;
+
+      --  3. Under-frequency detection (note: voltage_unbalance trace may also finalize on same tick)
+      K.Ts_Ms        := Base_T + 2400;
+      K.Frequency_Hz := 49.70;
+      K.L1.Voltage_V := 230.0;
+      Monitor.Events.Process_KSEM (KR, K, 2400, Buf, Cnt);
+      declare
+         Found_UF : Boolean := False;
+      begin
+         for I in 1 .. Cnt loop
+            if To_String (Buf (I).Event_Type) = "under_frequency" then
+               Found_UF := True;
+            end if;
+         end loop;
+         Assert (Found_UF, "Frequency 49.70 Hz triggers under_frequency");
+      end;
+      Monitor.Database.Upsert_Events (W, Buf (1 .. Cnt));
+
+      --  4. Inverter over-temp, fault & battery alarm
+      Inv := (Ts_Ms          => Base_T + 3000,
+              Cabinet_Temp_C => 75.0,
+              Heatsink_Temp_C => 50.0,
+              Op_State       => 7,
+              Has_Storage    => True,
+              Bat_Alarm      => True,
+              Valid          => True,
+              others         => <>);
+      Monitor.Events.Process_Inverter (IR, Inv, 3000, Buf, Cnt);
+      Assert (Cnt = 3, "Inverter over_temp + fault + battery_alarm emit 3 events");
+      Monitor.Database.Upsert_Events (W, Buf (1 .. Cnt));
+
+      Monitor.Database.Close_Writer (W);
+
+      --  5. Verify SQLite JSON queries, trace endpoint, CSV export, and FIFO eviction
+      declare
+         Ev_Res : constant Ada_JSON.Read_Result :=
+           Ada_JSON.Read (Monitor.Database.Query_Events_JSON (Tmp_DB, Base_T, Base_T + 10_000));
+         CSV    : constant String :=
+           To_String (Monitor.Database.Export_CSV
+                        (Tmp_DB, Monitor.Database.Table_Events, Base_T, Base_T + 10_000));
+         Stats  : constant DB_Stats := Monitor.Database.Get_DB_Stats (Tmp_DB);
+      begin
+         Assert (Ev_Res.Success, "Query_Events_JSON parses with Ada_JSON");
+         Assert (Stats.Event_Rows >= 5, "DB stats report >= 5 recorded events");
+         declare
+            Arr : constant Ada_JSON.JSON_Array := Ada_JSON.Get (Ev_Res.Value, "events");
+            Found_Id : Integer_64 := 0;
+         begin
+            for I in 1 .. Ada_JSON.Length (Arr) loop
+               declare
+                  Item : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Arr, I);
+               begin
+                  if String'(Ada_JSON.Get (Item, "event_uid")) = To_String (Trace_Ev_UID) then
+                     Found_Id := Integer_64 (Ada_JSON.Int_64'(Ada_JSON.Get (Item, "id")));
+                     Assert (Boolean'(Ada_JSON.Get (Item, "has_trace")),
+                             "Query_Events_JSON reports has_trace = true");
+                  end if;
+               end;
+            end loop;
+            Assert (Found_Id > 0, "Found persisted over_voltage event id");
+            declare
+               Tr_Res : constant Ada_JSON.Read_Result :=
+                 Ada_JSON.Read (Monitor.Database.Query_Event_Trace_JSON (Tmp_DB, Found_Id));
+               Tr_Arr : constant Ada_JSON.JSON_Array := Ada_JSON.Get (Tr_Res.Value, "trace");
+            begin
+               Assert (Tr_Res.Success and then Ada_JSON.Length (Tr_Arr) >= 8,
+                       "Event trace contains pre-, during-, and post-trigger points");
+            end;
+         end;
+         Assert (Contains (CSV, "event_type") and then Contains (CSV, "over_voltage"),
+                 "Events CSV export contains header and over_voltage row");
+      end;
+
+      --  FIFO Enforce_Max_Events keeps only newest 2 rows
+      Monitor.Database.Open_Writer (W, Tmp_DB);
+      Monitor.Database.Enforce_Max_Events (W, Max_Events => 2);
+      Monitor.Database.Close_Writer (W);
+      Assert (Monitor.Database.Get_DB_Stats (Tmp_DB).Event_Rows = 2,
+              "Enforce_Max_Events trims events table FIFO to 2");
+
+      Cleanup_DB;
+   end Test_Event_Recorder;
 
    procedure Test_Simulator_End_To_End is
       Inv_Port  : constant Natural := 21502;
@@ -778,6 +950,7 @@ begin
    Test_Database;
    Test_Database_Overflow;
    Test_Clock_Jump_And_Migration;
+   Test_Event_Recorder;
    Test_PT1_Filter;
    Test_Simulator_End_To_End;
    New_Line;

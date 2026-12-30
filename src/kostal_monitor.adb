@@ -26,7 +26,8 @@ procedure Kostal_Monitor is
    task type DB_Writer_Task
      (Flush_Ms       : Positive;
       Retention_Days : Natural;
-      Max_Samples    : Natural)
+      Max_Samples    : Natural;
+      Max_Events     : Natural)
    is
       entry Start;
       entry Stop;
@@ -38,8 +39,10 @@ procedure Kostal_Monitor is
       Writer     : Monitor.Database.Writer_Handle;
       Inv_Buf    : Monitor.Types.Inverter_Sample_Array (1 .. Monitor.State.Queue_Capacity);
       KSEM_Buf   : Monitor.Types.KSEM_Sample_Array (1 .. Monitor.State.Queue_Capacity);
+      Ev_Buf     : Monitor.Types.Event_Record_Array (1 .. Monitor.State.Event_Queue_Capacity);
       Inv_Cnt    : Natural;
       KSEM_Cnt   : Natural;
+      Ev_Cnt     : Natural;
       Inv_Meta   : Monitor.Types.Device_Metadata;
       KSEM_Meta  : Monitor.Types.Device_Metadata;
       Inv_Dirty  : Boolean;
@@ -65,6 +68,12 @@ procedure Kostal_Monitor is
             Monitor.Database.Flush_Batch
               (Writer, Inv_Buf (1 .. Inv_Cnt), KSEM_Buf (1 .. KSEM_Cnt));
             Monitor.Database.Enforce_Max_Samples (Writer, Max_Samples);
+         end if;
+
+         Monitor.State.Live_State.Drain_Events (Ev_Buf, Ev_Cnt);
+         if Ev_Cnt > 0 then
+            Monitor.Database.Upsert_Events (Writer, Ev_Buf (1 .. Ev_Cnt));
+            Monitor.Database.Enforce_Max_Events (Writer, Max_Events);
          end if;
       exception
          when E : others =>
@@ -153,6 +162,12 @@ begin
       Put_Line ("=== kostal_monitor " & Monitor.Config.Version_String & " ===");
       Put_Line ("Database:  " & To_String (Cfg.DB_Path));
       Put_Line ("Max smpl:  " & Cfg.Max_Samples'Image & " per table (0 = unlimited)");
+      Put_Line ("Events:    U=" & Integer (Cfg.Events.Voltage_Low_V)'Image & ".."
+                & Integer (Cfg.Events.Voltage_High_V)'Image & " V, f="
+                & Float'Image (Cfg.Events.Freq_Low_Hz) & ".."
+                & Float'Image (Cfg.Events.Freq_High_Hz) & " Hz, Tmax="
+                & Integer (Cfg.Events.Temp_High_C)'Image & " C (max"
+                & Cfg.Max_Events'Image & ")");
       Put_Line ("Web root:  " & To_String (Cfg.Web_Root));
       Put_Line ("HTTP:      http://" & To_String (Cfg.HTTP_Host) & ":" & Cfg.HTTP_Port'Image);
 
@@ -198,7 +213,7 @@ begin
 
       declare
          Writer_Task : DB_Writer_Task
-           (Cfg.Flush_Interval_Ms, Cfg.Retention_Days, Cfg.Max_Samples);
+           (Cfg.Flush_Interval_Ms, Cfg.Retention_Days, Cfg.Max_Samples, Cfg.Max_Events);
       begin
          Writer_Task.Start;
 
@@ -211,7 +226,9 @@ begin
                Interval_Ms    => Cfg.Inverter_Interval_Ms,
                DB_Interval_Ms => Cfg.Inverter_DB_Interval_Ms,
                Filter_Tau_Ms  => Cfg.Inverter_Filter_Tau_Ms);
-            Inv_Poller.Start;
+            Inv_Poller.Start
+              (Thresholds   => Cfg.Events,
+               Monitor_Grid => not KSEM_Enabled);
          end if;
 
          if KSEM_Enabled then
@@ -223,7 +240,7 @@ begin
                Interval_Ms    => Cfg.KSEM_Interval_Ms,
                DB_Interval_Ms => Cfg.KSEM_DB_Interval_Ms,
                Filter_Tau_Ms  => Cfg.KSEM_Filter_Tau_Ms);
-            KSEM_Poller.Start;
+            KSEM_Poller.Start (Thresholds => Cfg.Events);
          end if;
 
          Monitor.Web_Server.Start (Cfg);

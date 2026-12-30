@@ -138,6 +138,7 @@ package body Monitor.JSON is
       Set_U64 (Obj, "inverter_rows", Stats.Inverter_Rows);
       Set_U64 (Obj, "ksem_rows", Stats.KSEM_Rows);
       Set_U64 (Obj, "mppt_rows", Stats.MPPT_Rows);
+      Set_U64 (Obj, "event_rows", Stats.Event_Rows);
       Set_Field (Obj, "earliest_ms", Int_64 (Stats.Earliest_Ms));
       Set_Field (Obj, "latest_ms", Int_64 (Stats.Latest_Ms));
       Set_U64 (Obj, "file_bytes", Stats.File_Bytes);
@@ -178,6 +179,7 @@ package body Monitor.JSON is
       Set_Field (Root, "now_ms", Int_64 (Snap.Now_Ms));
       Set_Field (Root, "start_time_ms", Int_64 (Snap.Start_Time_Ms));
       Set_Field (Root, "simulate", Snap.Simulate);
+      Set_Field (Root, "active_events", Integer (Snap.Active_Events));
 
       --  Derived energy balance
       Set_Safe_Float (Derived, "pv_power_w", D.PV_Power_W, 1);
@@ -292,10 +294,13 @@ package body Monitor.JSON is
       KSEM_Tau_Ms    : Natural;
       DB_Path        : String;
       Retention_Days : Natural;
-      Max_Samples    : Natural) return Unbounded_String
+      Max_Samples    : Natural;
+      Max_Events     : Natural;
+      Thresholds     : Event_Thresholds) return Unbounded_String
    is
       Root    : constant JSON_Value := Create_Object;
       Cfg_Obj : constant JSON_Value := Create_Object;
+      Evt_Obj : constant JSON_Value := Create_Object;
       Dev_Obj : constant JSON_Value := Create_Object;
       Pol_Obj : constant JSON_Value := Create_Object;
    begin
@@ -312,6 +317,15 @@ package body Monitor.JSON is
       Set_Field (Cfg_Obj, "db_path", DB_Path);
       Set_Field (Cfg_Obj, "retention_days", Integer (Retention_Days));
       Set_Field (Cfg_Obj, "max_samples", Integer (Max_Samples));
+      Set_Field (Cfg_Obj, "max_events", Integer (Max_Events));
+
+      Set_Safe_Float (Evt_Obj, "voltage_high_v", Thresholds.Voltage_High_V, 1);
+      Set_Safe_Float (Evt_Obj, "voltage_low_v", Thresholds.Voltage_Low_V, 1);
+      Set_Safe_Float (Evt_Obj, "voltage_unbalance_pct", Thresholds.Voltage_Unbalance_Pct, 1);
+      Set_Safe_Float (Evt_Obj, "freq_high_hz", Thresholds.Freq_High_Hz, 2);
+      Set_Safe_Float (Evt_Obj, "freq_low_hz", Thresholds.Freq_Low_Hz, 2);
+      Set_Safe_Float (Evt_Obj, "temp_high_c", Thresholds.Temp_High_C, 1);
+      Set_Field (Cfg_Obj, "event_thresholds", Evt_Obj);
       Set_Field (Root, "config", Cfg_Obj);
 
       Set_Field (Dev_Obj, "inverter", Device_Meta_Object (Snap.Inv_Meta));

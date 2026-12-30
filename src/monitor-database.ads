@@ -10,7 +10,7 @@ with Monitor.Types; use Monitor.Types;
 
 package Monitor.Database is
 
-   type Export_Table is (Table_Inverter, Table_KSEM, Table_MPPT);
+   type Export_Table is (Table_Inverter, Table_KSEM, Table_MPPT, Table_Events);
 
    type Writer_Handle is limited private;
 
@@ -27,6 +27,14 @@ package Monitor.Database is
      (H          : in out Writer_Handle;
       Inv_Batch  : Inverter_Sample_Array;
       KSEM_Batch : KSEM_Sample_Array);
+
+   procedure Upsert_Events
+     (H     : in out Writer_Handle;
+      Batch : Event_Record_Array);
+
+   procedure Enforce_Max_Events
+     (H          : in out Writer_Handle;
+      Max_Events : Natural);
 
    procedure Prune_Old_Data
      (H         : in out Writer_Handle;
@@ -61,6 +69,18 @@ package Monitor.Database is
      (DB_Path : String;
       Days    : Positive := 30) return Unbounded_String;
 
+   function Query_Events_JSON
+     (DB_Path         : String;
+      From_Ms         : Monitor.Time.Timestamp_Ms;
+      To_Ms           : Monitor.Time.Timestamp_Ms;
+      Limit           : Positive := 200;
+      Severity_Filter : String := "";
+      Source_Filter   : String := "") return Unbounded_String;
+
+   function Query_Event_Trace_JSON
+     (DB_Path  : String;
+      Event_Id : Interfaces.Integer_64) return Unbounded_String;
+
    function Export_CSV
      (DB_Path : String;
       Table   : Export_Table;
@@ -77,8 +97,10 @@ private
       Stmt_MPPT  : Ada_Sqlite_Thin.Sql_Statement := null;
       Stmt_KSEM  : Ada_Sqlite_Thin.Sql_Statement := null;
       Stmt_Dev   : Ada_Sqlite_Thin.Sql_Statement := null;
+      Stmt_Event : Ada_Sqlite_Thin.Sql_Statement := null;
       Inv_Rows   : Interfaces.Unsigned_64 := 0;
       KSEM_Rows  : Interfaces.Unsigned_64 := 0;
+      Event_Rows : Interfaces.Unsigned_64 := 0;
    end record;
 
 end Monitor.Database;

@@ -28,7 +28,9 @@ package Monitor.Modbus_Kostal is
       DB_Interval_Ms : Positive;
       Filter_Tau_Ms  : Natural)
    is
-      entry Start;
+      entry Start
+        (Thresholds   : Event_Thresholds;
+         Monitor_Grid : Boolean);
    end Poller_Task;
 
    --  Direct synchronous helpers (reused by integration tests)

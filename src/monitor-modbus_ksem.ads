@@ -21,7 +21,7 @@ package Monitor.Modbus_KSEM is
       DB_Interval_Ms : Positive;
       Filter_Tau_Ms  : Natural)
    is
-      entry Start;
+      entry Start (Thresholds : Event_Thresholds);
    end Poller_Task;
 
    procedure Run_Poll_Once_Test
