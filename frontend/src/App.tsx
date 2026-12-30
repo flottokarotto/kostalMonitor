@@ -4,6 +4,7 @@ import { Header, type TabId } from './components/Header';
 import { InverterTab } from './components/InverterTab';
 import { KsemTab } from './components/KsemTab';
 import { OverviewTab } from './components/OverviewTab';
+import { PhasorTab } from './components/PhasorTab';
 import { SystemTab } from './components/SystemTab';
 import { useMonitorData } from './hooks/useMonitorData';
 
@@ -48,6 +49,7 @@ export function App() {
               rangeMs={rangeMs}
             />
           )}
+          {activeTab === 'phasor' && <PhasorTab live={data.live} />}
           {activeTab === 'inverter' && (
             <InverterTab
               live={data.live}

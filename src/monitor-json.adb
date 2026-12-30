@@ -151,6 +151,8 @@ package body Monitor.JSON is
       Set_Safe_Float (Obj, "power_w", P.Power_W, 1);
       Set_Safe_Float (Obj, "voltage_v", P.Voltage_V, 1);
       Set_Safe_Float (Obj, "current_a", P.Current_A, 2);
+      Set_Safe_Float (Obj, "va", P.VA, 1);
+      Set_Safe_Float (Obj, "var", P.VAR, 1);
       Set_Safe_Float (Obj, "pf", P.PF, 3);
       return Obj;
    end Phase_Object;

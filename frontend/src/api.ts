@@ -10,6 +10,8 @@ export interface PhaseReading {
   power_w: number;
   voltage_v: number;
   current_a: number;
+  va?: number;
+  var?: number;
   pf: number;
 }
 

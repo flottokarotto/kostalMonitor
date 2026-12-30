@@ -209,14 +209,20 @@ package body Monitor.Modbus_KSEM is
       Sample.L1 := (Power_W   => Data.Phase_A.Power_W,
                     Voltage_V => Data.Phase_A.Voltage_V,
                     Current_A => Data.Phase_A.Current_A,
+                    VA        => Data.Phase_A.VA,
+                    VAR       => Data.Phase_A.VAR,
                     PF        => Data.Phase_A.PF);
       Sample.L2 := (Power_W   => Data.Phase_B.Power_W,
                     Voltage_V => Data.Phase_B.Voltage_V,
                     Current_A => Data.Phase_B.Current_A,
+                    VA        => Data.Phase_B.VA,
+                    VAR       => Data.Phase_B.VAR,
                     PF        => Data.Phase_B.PF);
       Sample.L3 := (Power_W   => Data.Phase_C.Power_W,
                     Voltage_V => Data.Phase_C.Voltage_V,
                     Current_A => Data.Phase_C.Current_A,
+                    VA        => Data.Phase_C.VA,
+                    VAR       => Data.Phase_C.VAR,
                     PF        => Data.Phase_C.PF);
       Sample.RTT_Ms := Float (Integer_64'Max (0, Monitor.Time.Monotonic_Ms - T0));
       Sample.Valid  := True;

@@ -12,6 +12,7 @@ import {
 import { Activity, Zap } from 'lucide-react';
 import type { KsemPhasesResponse, LiveSnapshot } from '../api';
 import { fmtKWh, fmtNum, fmtPower, fmtTimeAxis, fmtTimestampFull } from '../format';
+import { PhasorDiagram } from './PhasorDiagram';
 
 interface KsemTabProps {
   live: LiveSnapshot;
@@ -46,6 +47,24 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
       </section>
 
       <div className="panel-grid">
+        <div className="col-12">
+          <PhasorDiagram
+            title="Status: Netz (KSEM G2)"
+            subtitle="Exakte 4-Quadranten-Phasenwinkel aus P & Q je Außenleiter"
+            statusLabel={live.stats.ksem.connected ? 'Operational' : 'Offline'}
+            apparentVA={k.total_va}
+            realW={k.total_power_w}
+            reactiveVAR={k.total_var}
+            powerFactor={k.total_pf}
+            frequencyHz={k.freq_hz}
+            phases={[
+              { label: '1', voltageV: k.l1.voltage_v, currentA: k.l1.current_a, powerW: k.l1.power_w, reactiveVAR: k.l1.var, pf: k.l1.pf },
+              { label: '2', voltageV: k.l2.voltage_v, currentA: k.l2.current_a, powerW: k.l2.power_w, reactiveVAR: k.l2.var, pf: k.l2.pf },
+              { label: '3', voltageV: k.l3.voltage_v, currentA: k.l3.current_a, powerW: k.l3.power_w, reactiveVAR: k.l3.var, pf: k.l3.pf },
+            ]}
+          />
+        </div>
+
         <div className="panel col-6">
           <div className="panel-header">
             <h2 className="panel-title">Phasenleistung (L1 / L2 / L3)</h2>

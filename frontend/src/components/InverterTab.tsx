@@ -11,6 +11,7 @@ import {
 import { Sun, Thermometer } from 'lucide-react';
 import type { LiveSnapshot, MpptHistoryResponse } from '../api';
 import { fmtKWh, fmtNum, fmtPower, fmtTimeAxis, fmtTimestampFull, inverterStateLabel } from '../format';
+import { PhasorDiagram } from './PhasorDiagram';
 
 interface InverterTabProps {
   live: LiveSnapshot;
@@ -178,6 +179,24 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
               </LineChart>
             </ResponsiveContainer>
           </div>
+        </div>
+
+        <div className="col-12">
+          <PhasorDiagram
+            title="Status: Wechselrichter (AC-Ausgang)"
+            subtitle="Spannungs- & Stromzeiger aus SunSpec Model 103"
+            statusLabel={live.stats.inverter.connected ? 'Operational' : 'Offline'}
+            apparentVA={inv.ac_va}
+            realW={inv.ac_power_w}
+            reactiveVAR={inv.ac_var}
+            powerFactor={inv.ac_pf}
+            frequencyHz={inv.ac_freq_hz}
+            phases={[
+              { label: '1', voltageV: inv.ac_voltage_l1_v, currentA: inv.ac_current_l1_a },
+              { label: '2', voltageV: inv.ac_voltage_l2_v, currentA: inv.ac_current_l2_a },
+              { label: '3', voltageV: inv.ac_voltage_l3_v, currentA: inv.ac_current_l3_a },
+            ]}
+          />
         </div>
 
         <div className="panel col-12">

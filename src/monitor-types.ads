@@ -78,6 +78,8 @@ package Monitor.Types is
       Power_W   : Float := 0.0;
       Voltage_V : Float := 0.0;
       Current_A : Float := 0.0;
+      VA        : Float := 0.0;
+      VAR       : Float := 0.0;
       PF        : Float := 0.0;
    end record;
 

@@ -1,8 +1,8 @@
-import { Activity, BatteryCharging, Cpu, Gauge, LayoutDashboard, Sun, Zap } from 'lucide-react';
+import { Activity, BatteryCharging, Compass, Cpu, Gauge, LayoutDashboard, Sun, Zap } from 'lucide-react';
 import type { LiveSnapshot } from '../api';
 import { TIME_RANGES } from '../format';
 
-export type TabId = 'overview' | 'inverter' | 'ksem' | 'battery' | 'system';
+export type TabId = 'overview' | 'phasor' | 'inverter' | 'ksem' | 'battery' | 'system';
 
 interface HeaderProps {
   live: LiveSnapshot | null;
@@ -23,6 +23,7 @@ const REFRESH_OPTIONS = [
 
 const TABS: Array<{ id: TabId; label: string; Icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Übersicht', Icon: LayoutDashboard },
+  { id: 'phasor', label: 'Phasor (HMI)', Icon: Compass },
   { id: 'inverter', label: 'Wechselrichter', Icon: Sun },
   { id: 'ksem', label: 'KSEM / Netz', Icon: Zap },
   { id: 'battery', label: 'Batterie', Icon: BatteryCharging },
