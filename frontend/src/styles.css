@@ -107,6 +107,7 @@ html, body {
   background: rgba(15, 23, 42, 0.7);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .pill .dot {
@@ -114,6 +115,11 @@ html, body {
   height: 7px;
   border-radius: 50%;
   background: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.pill svg {
+  flex-shrink: 0;
 }
 
 .pill.online .dot {
@@ -130,6 +136,37 @@ html, body {
   border-color: rgba(245, 158, 11, 0.35);
   background: rgba(245, 158, 11, 0.12);
 }
+
+.pill-ws {
+  min-width: 6.2rem;
+  justify-content: center;
+}
+
+.pill-inv {
+  min-width: 11.6rem;
+  justify-content: center;
+}
+
+.pill-ksem {
+  min-width: 10.8rem;
+  justify-content: center;
+}
+
+.pill-autarky {
+  min-width: 8.2rem;
+  justify-content: center;
+}
+
+.pill-num {
+  display: inline-block;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pill-num.w-hz { min-width: 3.4ch; }
+.pill-num.w-ms3 { min-width: 3ch; }
+.pill-num.w-ms4 { min-width: 4ch; }
+.pill-num.w-pct { min-width: 4ch; }
 
 .controls-bar {
   display: flex;

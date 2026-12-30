@@ -83,22 +83,36 @@ export function Header({
           {live?.simulate && (
             <span className="pill sim">{t.simulation}</span>
           )}
-          <span className={`pill ${wsState === 'live' ? 'online' : wsState === 'paused' ? '' : 'offline'}`} title="WebSocket /ws">
+          <span className={`pill pill-ws ${wsState === 'live' ? 'online' : wsState === 'paused' ? '' : 'offline'}`} title="WebSocket /ws">
             <span className="dot" />
-            {wsLabel}
+            <span>{wsLabel}</span>
           </span>
-          <span className={`pill ${inv?.connected ? 'online' : 'offline'}`}>
+          <span className={`pill pill-inv ${inv?.connected ? 'online' : 'offline'}`}>
             <span className="dot" />
-            {t.invShort}: {inv?.connected ? `${inv.effective_hz.toFixed(1)} Hz · ${inv.last_rtt_ms.toFixed(0)} ms` : t.offline}
+            <span>
+              {t.invShort}: {inv?.connected ? (
+                <>
+                  <span className="pill-num w-hz">{inv.effective_hz.toFixed(1)}</span> Hz · <span className="pill-num w-ms4">{inv.last_rtt_ms.toFixed(0)}</span> ms
+                </>
+              ) : t.offline}
+            </span>
           </span>
-          <span className={`pill ${ksem?.connected ? 'online' : 'offline'}`}>
+          <span className={`pill pill-ksem ${ksem?.connected ? 'online' : 'offline'}`}>
             <span className="dot" />
-            {t.ksemShort}: {ksem?.connected ? `${ksem.effective_hz.toFixed(1)} Hz · ${ksem.last_rtt_ms.toFixed(0)} ms` : t.offline}
+            <span>
+              {t.ksemShort}: {ksem?.connected ? (
+                <>
+                  <span className="pill-num w-hz">{ksem.effective_hz.toFixed(1)}</span> Hz · <span className="pill-num w-ms3">{ksem.last_rtt_ms.toFixed(0)}</span> ms
+                </>
+              ) : t.offline}
+            </span>
           </span>
           {live && (
-            <span className="pill">
+            <span className="pill pill-autarky">
               <Gauge size={13} />
-              {live.derived.autarky_pct !== null ? `${live.derived.autarky_pct.toFixed(0)}%` : '—'} {t.autarky}
+              <span>
+                <span className="pill-num w-pct">{live.derived.autarky_pct !== null ? `${live.derived.autarky_pct.toFixed(0)}%` : '—'}</span> {t.autarky}
+              </span>
             </span>
           )}
           <div className="seg" role="group" aria-label="Language">
