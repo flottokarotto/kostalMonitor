@@ -1,0 +1,34 @@
+name = "kostal_monitor"
+description = "Kostal inverter & KSEM monitor with SQLite, AWS, and React UI"
+version = "0.1.0"
+
+authors = ["Florian Fischer"]
+maintainers = ["Florian Fischer <flottokarotto@gmail.com>"]
+maintainers-logins = ["flottokarotto"]
+licenses = "MIT"
+website = "https://github.com/flottokarotto/kostalMonitor"
+tags = ["kostal", "ksem", "sunspec", "modbus", "sqlite", "aws", "solar", "monitoring"]
+
+executables = ["kostal_monitor"]
+project-files = ["kostal_monitor.gpr"]
+
+[build-switches]
+"*".ada_version = "Ada2022"
+
+[[depends-on]]
+gnat = "^14.0"
+
+[[depends-on]]
+adamodbus = "^3.1.0"
+
+[[pins]]
+adamodbus = { url='https://github.com/flottokarotto/AdaModbus' }
+
+[[depends-on]]
+ada_sqlite_thin = "~0.1.0"
+
+[[pins]]
+ada_sqlite_thin = { url='https://github.com/flottokarotto/ada-sqlite-thin' }
+
+[[depends-on]]
+aws = "^25.2.0"

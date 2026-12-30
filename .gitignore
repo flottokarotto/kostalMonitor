@@ -1,0 +1,38 @@
+# Ada / Alire build artifacts
+obj/
+bin/
+lib/
+alire/
+*.o
+*.ali
+*.d
+*.a
+*.so
+*.lexch
+b__*.ad?
+config/
+
+# Test artifacts
+tests/obj/
+tests/bin/
+
+# SQLite databases
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Local config overrides
+kostal_monitor.conf
+
+# Frontend dependencies & built bundle
+frontend/node_modules/
+frontend/.vite/
+web/dist/
+
+# Editor / OS
+.DS_Store
+*.swp
+*~
+.vscode/
+.idea/
