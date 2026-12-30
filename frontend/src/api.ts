@@ -252,6 +252,112 @@ export interface EventTraceResponse extends Omit<EventItem, 'has_trace'> {
   trace: EventTracePoint[];
 }
 
+export interface En50160PhaseVoltage {
+  min_v: number;
+  p05_v: number;
+  avg_v: number;
+  p95_v: number;
+  max_v: number;
+  in_band_pct: number;
+  compliant: boolean;
+}
+
+export interface ImpedancePhaseStats {
+  r_l_mohm: number | null;
+  r_ln_mohm: number | null;
+  steps_3p: number;
+  steps_1p: number;
+}
+
+export interface ImpedanceStep {
+  ts_ms: number;
+  kind: '3P' | '1P' | string;
+  channel: string;
+  delta_i_a: number;
+  delta_v_v: number;
+  r_mohm: number;
+}
+
+export interface GridQualityTimelinePoint {
+  ts_ms: number;
+  l1_v: number;
+  l2_v: number;
+  l3_v: number;
+  unbalance_pct: number;
+  l1_w: number;
+  l2_w: number;
+  l3_w: number;
+  l1_share_pct: number;
+  l2_share_pct: number;
+  l3_share_pct: number;
+}
+
+export interface GridQualityResponse {
+  from_ms: number;
+  to_ms: number;
+  sample_count: number;
+  en50160: {
+    compliant: boolean;
+    buckets_10m_count: number;
+    buckets_10s_count: number;
+    voltages: {
+      l1: En50160PhaseVoltage;
+      l2: En50160PhaseVoltage;
+      l3: En50160PhaseVoltage;
+    };
+    unbalance: {
+      avg_pct: number;
+      p95_pct: number;
+      max_pct: number;
+      in_band_pct: number;
+      compliant: boolean;
+    };
+    frequency: {
+      min_hz: number;
+      p005_hz: number;
+      avg_hz: number;
+      p995_hz: number;
+      max_hz: number;
+      in_band_pct: number;
+      in_tight_pct: number;
+      compliant: boolean;
+    };
+  };
+  impedance: {
+    r_l_mohm: number | null;
+    r_ln_mohm: number | null;
+    r_n_mohm: number | null;
+    steps_3p: number;
+    steps_1p: number;
+    phases: {
+      l1: ImpedancePhaseStats;
+      l2: ImpedancePhaseStats;
+      l3: ImpedancePhaseStats;
+    };
+    recent_steps: ImpedanceStep[];
+  };
+  phase_asymmetry: {
+    l1_avg_w: number;
+    l2_avg_w: number;
+    l3_avg_w: number;
+    l1_max_w: number;
+    l2_max_w: number;
+    l3_max_w: number;
+    l1_avg_a: number;
+    l2_avg_a: number;
+    l3_avg_a: number;
+    l1_max_a: number;
+    l2_max_a: number;
+    l3_max_a: number;
+    l1_share_pct: number;
+    l2_share_pct: number;
+    l3_share_pct: number;
+    max_spread_w: number;
+    max_spread_a: number;
+  };
+  timeline: GridQualityTimelinePoint[];
+}
+
 export interface SystemStatusResponse {
   now_ms: number;
   start_time_ms: number;
@@ -330,6 +436,8 @@ export const api = {
     fetchJSON<MpptHistoryResponse>(`/api/mppt/history?from=${Math.floor(fromMs)}&to=${Math.floor(toMs)}&buckets=${buckets}`),
   ksemPhases: (fromMs: number, toMs: number, buckets = 300) =>
     fetchJSON<KsemPhasesResponse>(`/api/ksem/phases?from=${Math.floor(fromMs)}&to=${Math.floor(toMs)}&buckets=${buckets}`),
+  gridQuality: (fromMs: number, toMs: number) =>
+    fetchJSON<GridQualityResponse>(`/api/grid/quality?from=${Math.floor(fromMs)}&to=${Math.floor(toMs)}`),
   energySummary: (days = 30) => fetchJSON<EnergySummaryResponse>(`/api/energy/summary?days=${days}`),
   events: (fromMs: number, toMs: number, limit = 200, severity = '', source = '') => {
     const q = new URLSearchParams({

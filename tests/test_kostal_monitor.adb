@@ -948,6 +948,110 @@ procedure Test_Kostal_Monitor is
       Cleanup_DB;
    end Test_Event_Recorder;
 
+   procedure Test_Grid_Quality is
+      W       : Monitor.Database.Writer_Handle;
+      Base_Ts : constant Monitor.Time.Timestamp_Ms := 1_700_000_400_000;
+      --  25 buckets x 10s = 250s baseline inside first 10-min window,
+      --  then 3P balanced step (+10A, -0.70V -> R_L = 70 mOhm),
+      --  then 1P L1 step (+10A, -1.10V -> R_L+N = 110 mOhm, R_N = 40 mOhm)
+      --  spanning into a second 10-min window.
+      Batch   : KSEM_Sample_Array (1 .. 70);
+      Ts      : Monitor.Time.Timestamp_Ms;
+      I1, I2, I3 : Float;
+      V1, V2, V3 : Float;
+      JSON_S  : Unbounded_String;
+   begin
+      Put_Line ("--- EN 50160 Power Quality & Grid Impedance Tests ---");
+      Cleanup_DB;
+      Monitor.Database.Initialize_Schema (Tmp_DB);
+
+      for K in Batch'Range loop
+         --  Buckets 1..15 in window 1, then jump 400s for second 10-min window on later samples
+         if K <= 40 then
+            Ts := Base_Ts + Integer_64 (K - 1) * 10_000;
+         else
+            Ts := Base_Ts + 600_000 + Integer_64 (K - 41) * 10_000;
+         end if;
+
+         --  Default steady state
+         I1 := 2.0; I2 := 1.0; I3 := 0.5;
+         V1 := 230.0; V2 := 230.0; V3 := 230.0;
+
+         if K in 10 .. 20 then
+            --  3-phase balanced step: +10 A on all phases, -0.70 V -> 70 mOhm
+            I1 := 12.0; I2 := 11.0; I3 := 10.5;
+            V1 := 229.30; V2 := 229.30; V3 := 229.30;
+         elsif K in 30 .. 40 then
+            --  1-phase L1 step: +10 A on L1 only, -1.10 V -> 110 mOhm
+            I1 := 12.0; I2 := 1.0; I3 := 0.5;
+            V1 := 228.90; V2 := 230.15; V3 := 230.10;
+         elsif K >= 41 then
+            --  Second 10-min window steady load (L1 dominant)
+            I1 := 3.0; I2 := 1.0; I3 := 0.5;
+         end if;
+
+         Batch (K) :=
+           (Ts_Ms           => Ts,
+            Total_Power_W   => (I1 * V1) + (I2 * V2) + (I3 * V3),
+            Frequency_Hz    => 50.00 + (if K mod 2 = 0 then 0.01 else -0.01),
+            L1              => (Power_W => I1 * V1, Voltage_V => V1, Current_A => I1,
+                                VA => I1 * V1, VAR => 0.0, PF => 1.0),
+            L2              => (Power_W => I2 * V2, Voltage_V => V2, Current_A => I2,
+                                VA => I2 * V2, VAR => 0.0, PF => 1.0),
+            L3              => (Power_W => I3 * V3, Voltage_V => V3, Current_A => I3,
+                                VA => I3 * V3, VAR => 0.0, PF => 1.0),
+            Valid           => True,
+            others          => <>);
+      end loop;
+
+      Monitor.Database.Open_Writer (W, Tmp_DB);
+      Monitor.Database.Flush_Batch (W, [1 .. 0 => <>], Batch);
+      Monitor.Database.Close_Writer (W);
+
+      JSON_S := Monitor.Database.Query_Grid_Quality_JSON
+        (Tmp_DB, Base_Ts - 10_000, Base_Ts + 1_200_000);
+      declare
+         Res : constant Ada_JSON.Read_Result := Ada_JSON.Read (JSON_S);
+      begin
+         Assert (Res.Success, "Grid quality JSON parses with Ada_JSON");
+         declare
+            EN   : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Res.Value, "en50160");
+            Imp  : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Res.Value, "impedance");
+            Asym : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Res.Value, "phase_asymmetry");
+            TL   : constant Ada_JSON.JSON_Array := Ada_JSON.Get (Res.Value, "timeline");
+            RL   : constant Float := Float (Long_Float'(Ada_JSON.Get (Imp, "r_l_mohm")));
+            RLN  : constant Float := Float (Long_Float'(Ada_JSON.Get (Imp, "r_ln_mohm")));
+            RN   : constant Float := Float (Long_Float'(Ada_JSON.Get (Imp, "r_n_mohm")));
+            L1_S : constant Float := Float (Long_Float'(Ada_JSON.Get (Asym, "l1_share_pct")));
+            L2_S : constant Float := Float (Long_Float'(Ada_JSON.Get (Asym, "l2_share_pct")));
+         begin
+            Assert (Boolean'(Ada_JSON.Get (EN, "compliant")),
+                    "EN 50160 compliant on nominal synthetic dataset");
+            Assert (Integer (Ada_JSON.Int_64'(Ada_JSON.Get (EN, "buckets_10m_count"))) >= 2,
+                    "EN 50160 reports >= 2 ten-minute windows");
+            Assert (Integer (Ada_JSON.Int_64'(Ada_JSON.Get (EN, "buckets_10s_count"))) >= 10,
+                    "EN 50160 reports >= 10 ten-second buckets");
+            Assert (Integer'(Ada_JSON.Get (Imp, "steps_3p")) >= 1
+                    and then RL >= 65.0 and then RL <= 75.0,
+                    "3-phase load step yields R_L near 70 mOhm (got" & RL'Image & ")");
+            Assert (Integer'(Ada_JSON.Get (Imp, "steps_1p")) >= 1
+                    and then RLN >= 105.0 and then RLN <= 115.0,
+                    "1-phase load step yields R_L+N near 110 mOhm (got" & RLN'Image & ")");
+            Assert (RN >= 35.0 and then RN <= 45.0,
+                    "Derived R_N near 40 mOhm (got" & RN'Image & ")");
+            Assert (L1_S > L2_S,
+                    "Phase asymmetry identifies L1 share > L2 share");
+            Assert (Ada_JSON.Length (TL) >= 2,
+                    "Grid quality timeline contains >= 2 points");
+         end;
+      end;
+      Cleanup_DB;
+   exception
+      when others =>
+         Cleanup_DB;
+         raise;
+   end Test_Grid_Quality;
+
    procedure Test_Simulator_End_To_End is
       Inv_Port  : constant Natural := 21502;
       KSEM_Port : constant Natural := 20502;
@@ -1187,6 +1291,7 @@ begin
    Test_Clock_Jump_And_Migration;
    Test_Event_Recorder;
    Test_PT1_Filter;
+   Test_Grid_Quality;
    Test_Simulator_End_To_End;
    New_Line;
    Put_Line ("All" & Passed'Image & " assertions passed.");

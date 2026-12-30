@@ -23,9 +23,9 @@ Planned and potential enhancements for **KostalMonitor**.
 
 ## 4. Power Quality & Grid Diagnostics (EN 50160)
 
-- [ ] Compute EN 50160 10-minute RMS averages and 95th percentiles for L1–L3 voltages, grid frequency, and voltage unbalance
-- [ ] Add automatic grid impedance estimation ($R_L$, $R_{L+N}$) from detected load steps
-- [ ] Visualize per-phase load asymmetry (L1 / L2 / L3 shares over time)
+- [x] Compute EN 50160 10-minute RMS averages and 95th percentiles for L1–L3 voltages, grid frequency, and voltage unbalance
+- [x] Add automatic grid impedance estimation ($R_L$, $R_{L+N}$) from detected load steps
+- [x] Visualize per-phase load asymmetry (L1 / L2 / L3 shares over time)
 
 ## 5. Raspberry Pi Operations & Maintenance
 

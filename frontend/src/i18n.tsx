@@ -210,6 +210,40 @@ export interface Translations {
   evTypeInverterFault: string;
   evTypeBatteryAlarm: string;
   evTypeDeviceOffline: string;
+
+  // Grid Quality / EN 50160
+  pqTitle: string;
+  pqSub: string;
+  pqCompliant: string;
+  pqNonCompliant: string;
+  pqNoData: string;
+  pqSamples: string;
+  pqBuckets10m: string;
+  pqTableTitle: string;
+  pqMetric: string;
+  pqLimit: string;
+  pqMinMax: string;
+  pqInBand: string;
+  pqStatus: string;
+  pqUnbalance: string;
+  pqTightBand: string;
+  pqImpTitle: string;
+  pqImpSub: string;
+  pqImpRL: string;
+  pqImpRLN: string;
+  pqImpRN: string;
+  pqImpSteps: string;
+  pqImpRecentSteps: string;
+  pqImpNoSteps: string;
+  pqImpStepTime: string;
+  pqImpStepType: string;
+  pqAsymTitle: string;
+  pqAsymSub: string;
+  pqAsymMaxSpread: string;
+  pqAsymAvgPeak: string;
+  pqRmsChartTitle: string;
+  pqRmsChartSub: string;
+  pqLoading: string;
 }
 
 const DE: Translations = {
@@ -412,6 +446,39 @@ const DE: Translations = {
   evTypeInverterFault: 'WR-Störung',
   evTypeBatteryAlarm: 'Batterie-Alarm',
   evTypeDeviceOffline: 'Gerät offline',
+
+  pqTitle: 'Netzqualität & Netzdiagnose (EN 50160)',
+  pqSub: '10-Minuten-RMS-Mittelwerte, 10-Sekunden-Frequenz, Lastsprung-Impedanz & Phasen-Schieflast',
+  pqCompliant: 'EN 50160 OK',
+  pqNonCompliant: 'Abweichung',
+  pqNoData: 'Keine Daten',
+  pqSamples: 'Samples',
+  pqBuckets10m: '10-min-Fenster',
+  pqTableTitle: 'EN-50160-Bewertung',
+  pqMetric: 'Messgröße',
+  pqLimit: 'Grenzwert',
+  pqMinMax: 'Min / Max',
+  pqInBand: 'Im Band',
+  pqStatus: 'Status',
+  pqUnbalance: 'Unsymmetrie',
+  pqTightBand: '±0,1 Hz',
+  pqImpTitle: 'Netzimpedanz-Schätzung (Lastsprünge)',
+  pqImpSub: 'Median aus stationären Stromsprüngen ≥ 4 A (3-phasig → R_L, 1-phasig → R_L+N)',
+  pqImpRL: 'R_L (Außenleiter, 3P)',
+  pqImpRLN: 'R_L+N (Schleife, 1P)',
+  pqImpRN: 'R_N (abgeleitet)',
+  pqImpSteps: 'Sprünge',
+  pqImpRecentSteps: 'Letzte erkannte Lastsprünge',
+  pqImpNoSteps: 'Noch keine sauberen Lastsprünge ≥ 4 A im gewählten Zeitraum erkannt.',
+  pqImpStepTime: 'Zeit',
+  pqImpStepType: 'Typ / Phase',
+  pqAsymTitle: 'Phasen-Schieflast (L1 / L2 / L3)',
+  pqAsymSub: 'Anteil an der Gesamt-Last über den gewählten Zeitraum',
+  pqAsymMaxSpread: 'Max. Spreizung',
+  pqAsymAvgPeak: 'Ø / Spitze',
+  pqRmsChartTitle: '10-Minuten-RMS-Spannung & Unsymmetrie',
+  pqRmsChartSub: 'EN-50160-Verlauf (Grenze Unsymmetrie: 2,0 %)',
+  pqLoading: 'Berechne Netzdiagnose...',
 };
 
 const EN: Translations = {
@@ -614,6 +681,39 @@ const EN: Translations = {
   evTypeInverterFault: 'Inverter fault',
   evTypeBatteryAlarm: 'Battery alarm',
   evTypeDeviceOffline: 'Device offline',
+
+  pqTitle: 'Power Quality & Grid Diagnostics (EN 50160)',
+  pqSub: '10-minute RMS averages, 10-second frequency, load-step impedance & phase asymmetry',
+  pqCompliant: 'EN 50160 OK',
+  pqNonCompliant: 'Out of band',
+  pqNoData: 'No data',
+  pqSamples: 'samples',
+  pqBuckets10m: '10-min windows',
+  pqTableTitle: 'EN 50160 Compliance',
+  pqMetric: 'Metric',
+  pqLimit: 'Limit',
+  pqMinMax: 'Min / Max',
+  pqInBand: 'In band',
+  pqStatus: 'Status',
+  pqUnbalance: 'Unbalance',
+  pqTightBand: '±0.1 Hz',
+  pqImpTitle: 'Grid Impedance Estimation (Load Steps)',
+  pqImpSub: 'Median from steady-state current steps ≥ 4 A (3-phase → R_L, 1-phase → R_L+N)',
+  pqImpRL: 'R_L (Line, 3P)',
+  pqImpRLN: 'R_L+N (Loop, 1P)',
+  pqImpRN: 'R_N (Derived)',
+  pqImpSteps: 'steps',
+  pqImpRecentSteps: 'Most recent detected load steps',
+  pqImpNoSteps: 'No clean load steps ≥ 4 A detected in the selected window yet.',
+  pqImpStepTime: 'Time',
+  pqImpStepType: 'Type / Phase',
+  pqAsymTitle: 'Per-Phase Load Asymmetry (L1 / L2 / L3)',
+  pqAsymSub: 'Share of total power across the selected window',
+  pqAsymMaxSpread: 'Max spread',
+  pqAsymAvgPeak: 'Avg / Peak',
+  pqRmsChartTitle: '10-Minute RMS Voltage & Unbalance',
+  pqRmsChartSub: 'EN 50160 trend (unbalance limit: 2.0 %)',
+  pqLoading: 'Computing grid diagnostics...',
 };
 
 const STORAGE_KEY = 'kostal_monitor_lang';

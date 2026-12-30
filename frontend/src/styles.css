@@ -623,6 +623,86 @@ html, body {
   border-radius: 2px;
 }
 
+/* Power quality & grid diagnostics */
+.pq-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .pq-mini-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pq-mini-tile {
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: rgba(15, 23, 42, 0.52);
+}
+
+.pq-mini-label {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+  margin-bottom: 0.25rem;
+}
+
+.pq-mini-value {
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pq-mini-sub {
+  font-size: 0.71rem;
+  color: var(--text-dim);
+  margin-top: 0.18rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.share-bar {
+  display: flex;
+  width: 100%;
+  height: 14px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  margin-bottom: 0.7rem;
+}
+
+.share-seg {
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+.pq-phase-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.7rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pq-phase-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.pq-phase-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
 .phasor-table {
   display: flex;
   flex-direction: column;

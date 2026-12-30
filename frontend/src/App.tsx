@@ -67,6 +67,7 @@ export function App() {
               live={data.live}
               phases={data.ksemPhases}
               rangeMs={rangeMs}
+              paused={paused}
             />
           )}
           {activeTab === 'battery' && (

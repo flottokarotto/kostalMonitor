@@ -235,6 +235,17 @@ package body Monitor.Web_Server is
               (Monitor.Database.Query_KSEM_Phases_JSON (DB_Path, From_Ms, To_Ms, Buckets));
          end;
 
+      elsif URI = "/api/grid/quality" then
+         declare
+            From_Ms : constant Integer_64 :=
+              Parse_I64_Param (Params, "from", Now - 86_400_000);
+            To_Ms   : constant Integer_64 :=
+              Parse_I64_Param (Params, "to", Now);
+         begin
+            return JSON_Response
+              (Monitor.Database.Query_Grid_Quality_JSON (DB_Path, From_Ms, To_Ms));
+         end;
+
       elsif URI = "/api/energy/summary" then
          declare
             Days : constant Positive := Parse_Pos_Param (Params, "days", 30, 365);

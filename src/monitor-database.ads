@@ -65,6 +65,14 @@ package Monitor.Database is
       To_Ms       : Monitor.Time.Timestamp_Ms;
       Max_Buckets : Positive := 300) return Unbounded_String;
 
+   --  EN 50160 power-quality statistics (10-min RMS voltages/unbalance, 10-s frequency),
+   --  automatic load-step grid impedance estimation (R_L, R_L+N, R_N), and per-phase
+   --  load asymmetry computed directly from ksem_samples.
+   function Query_Grid_Quality_JSON
+     (DB_Path : String;
+      From_Ms : Monitor.Time.Timestamp_Ms;
+      To_Ms   : Monitor.Time.Timestamp_Ms) return Unbounded_String;
+
    function Query_Energy_Summary_JSON
      (DB_Path : String;
       Days    : Positive := 30) return Unbounded_String;

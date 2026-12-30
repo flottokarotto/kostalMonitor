@@ -13,15 +13,17 @@ import { Activity, Zap } from 'lucide-react';
 import type { KsemPhasesResponse, LiveSnapshot } from '../api';
 import { avgLineToLineVoltage, fmtKWh, fmtNum, fmtPower, fmtPowerFactor, fmtTimeAxis, fmtTimestampFull } from '../format';
 import { useI18n } from '../i18n';
+import { GridQualityPanel } from './GridQualityPanel';
 import { PhasorDiagram } from './PhasorDiagram';
 
 interface KsemTabProps {
   live: LiveSnapshot;
   phases: KsemPhasesResponse | null;
   rangeMs: number;
+  paused?: boolean;
 }
 
-export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
+export function KsemTab({ live, phases, rangeMs, paused = false }: KsemTabProps) {
   const { lang, t } = useI18n();
   const k = live.ksem;
   const pts = phases?.points ?? [];
@@ -180,6 +182,8 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
           </div>
         </div>
       </div>
+
+      <GridQualityPanel paused={paused} />
     </>
   );
 }

@@ -6,6 +6,7 @@ with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Exceptions;
 with Ada.Long_Float_Text_IO;
+with Ada.Numerics.Long_Elementary_Functions;
 with Ada.Strings;
 with Ada.Strings.Fixed;
 with Ada.Text_IO;
@@ -1236,6 +1237,615 @@ package body Monitor.Database is
          Close (DB);
          raise;
    end Query_KSEM_Phases_JSON;
+
+   -----------------------------
+   -- Query_Grid_Quality_JSON --
+   -----------------------------
+
+   function Query_Grid_Quality_JSON
+     (DB_Path : String;
+      From_Ms : Monitor.Time.Timestamp_Ms;
+      To_Ms   : Monitor.Time.Timestamp_Ms) return Unbounded_String
+   is
+      package Dbl_Vecs is new Ada.Containers.Vectors (Positive, IEEE_Float_64);
+      package Dbl_Sort is new Dbl_Vecs.Generic_Sorting;
+
+      type Phase_Triple is array (1 .. 3) of IEEE_Float_64;
+      type Phase_Vecs   is array (1 .. 3) of Dbl_Vecs.Vector;
+
+      type Bucket_10m is record
+         Ts_Ms  : Integer_64 := 0;
+         V      : Phase_Triple := [0.0, 0.0, 0.0];
+         Unb    : IEEE_Float_64 := 0.0;
+         P      : Phase_Triple := [0.0, 0.0, 0.0];
+      end record;
+      package B10m_Vecs is new Ada.Containers.Vectors (Positive, Bucket_10m);
+
+      type Bucket_10s is record
+         Ts_Ms : Integer_64 := 0;
+         V     : Phase_Triple := [0.0, 0.0, 0.0];
+         I_Sgn : Phase_Triple := [0.0, 0.0, 0.0];
+      end record;
+      package B10s_Vecs is new Ada.Containers.Vectors (Positive, Bucket_10s);
+
+      type Step_Record is record
+         Ts_Ms   : Integer_64 := 0;
+         Is_3P   : Boolean := False;
+         Channel : Unbounded_String;
+         Delta_I : IEEE_Float_64 := 0.0;
+         Delta_V : IEEE_Float_64 := 0.0;
+         R_mOhm  : IEEE_Float_64 := 0.0;
+      end record;
+      package Step_Vecs is new Ada.Containers.Vectors (Positive, Step_Record);
+
+      function Safe_Sqrt (X : IEEE_Float_64) return IEEE_Float_64 is
+      begin
+         if not X'Valid or else X <= 0.0 then
+            return 0.0;
+         end if;
+         return IEEE_Float_64 (Ada.Numerics.Long_Elementary_Functions.Sqrt (Long_Float (X)));
+      end Safe_Sqrt;
+
+      function Percentile (Sorted : Dbl_Vecs.Vector; P : Long_Float) return IEEE_Float_64 is
+         N : constant Natural := Natural (Sorted.Length);
+      begin
+         if N = 0 then
+            return 0.0;
+         elsif N = 1 then
+            return Sorted (1);
+         end if;
+         declare
+            Pos  : constant Long_Float := Long_Float'Max (0.0, Long_Float'Min (1.0, P))
+                   * Long_Float (N - 1);
+            Lo   : constant Positive := Positive (Integer (Long_Float'Floor (Pos)) + 1);
+            Hi   : constant Positive := Positive'Min (N, Lo + 1);
+            Frac : constant Long_Float := Pos - Long_Float (Lo - 1);
+         begin
+            return IEEE_Float_64
+              (Long_Float (Sorted.Element (Lo))
+               + Frac * (Long_Float (Sorted.Element (Hi)) - Long_Float (Sorted.Element (Lo))));
+         end;
+      end Percentile;
+
+      function Mean_Vec (V : Dbl_Vecs.Vector) return IEEE_Float_64 is
+         Sum : Long_Float := 0.0;
+      begin
+         if V.Is_Empty then
+            return 0.0;
+         end if;
+         for X of V loop
+            Sum := Sum + Long_Float (X);
+         end loop;
+         return IEEE_Float_64 (Sum / Long_Float (V.Length));
+      end Mean_Vec;
+
+      function In_Band_Pct
+        (V : Dbl_Vecs.Vector; Low_Val, High_Val : IEEE_Float_64) return IEEE_Float_64
+      is
+         Hits : Natural := 0;
+      begin
+         if V.Is_Empty then
+            return 0.0;
+         end if;
+         for X of V loop
+            if X >= Low_Val and then X <= High_Val then
+               Hits := Hits + 1;
+            end if;
+         end loop;
+         return IEEE_Float_64 (100.0 * Long_Float (Hits) / Long_Float (V.Length));
+      end In_Band_Pct;
+
+      function Build_Phase_Voltage_Obj
+        (V : in out Dbl_Vecs.Vector; OK : out Boolean) return Ada_JSON.JSON_Value
+      is
+         Obj  : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+         N    : constant Natural := Natural (V.Length);
+         MinV : IEEE_Float_64 := 0.0;
+         MaxV : IEEE_Float_64 := 0.0;
+         InB  : IEEE_Float_64 := 0.0;
+      begin
+         Dbl_Sort.Sort (V);
+         if N > 0 then
+            MinV := V (1);
+            MaxV := V (N);
+            InB  := In_Band_Pct (V, 207.0, 253.0);
+         end if;
+         OK := N > 0 and then InB >= 95.0 and then MinV >= 195.5 and then MaxV <= 253.0;
+         Monitor.JSON.Set_Safe_Double (Obj, "min_v", MinV, 2);
+         Monitor.JSON.Set_Safe_Double (Obj, "p05_v", Percentile (V, 0.05), 2);
+         Monitor.JSON.Set_Safe_Double (Obj, "avg_v", Mean_Vec (V), 2);
+         Monitor.JSON.Set_Safe_Double (Obj, "p95_v", Percentile (V, 0.95), 2);
+         Monitor.JSON.Set_Safe_Double (Obj, "max_v", MaxV, 2);
+         Monitor.JSON.Set_Safe_Double (Obj, "in_band_pct", InB, 2);
+         Ada_JSON.Set_Field (Obj, "compliant", OK);
+         return Obj;
+      end Build_Phase_Voltage_Obj;
+
+      procedure Set_Opt_Median
+        (Obj : Ada_JSON.JSON_Value; Name : String; V : in out Dbl_Vecs.Vector)
+      is
+      begin
+         if V.Is_Empty then
+            Ada_JSON.Set_Field (Obj, Name, Ada_JSON.JSON_Null);
+         else
+            Dbl_Sort.Sort (V);
+            Monitor.JSON.Set_Safe_Double (Obj, Name, Percentile (V, 0.5), 1);
+         end if;
+      end Set_Opt_Median;
+
+      DB   : DB_Descriptor := null;
+      Stmt : Sql_Statement := null;
+      Root : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+
+      Sample_Count : Integer_64 := 0;
+      L_Avg_W      : Phase_Triple := [0.0, 0.0, 0.0];
+      L_Max_W      : Phase_Triple := [0.0, 0.0, 0.0];
+      L_Avg_A      : Phase_Triple := [0.0, 0.0, 0.0];
+      L_Max_A      : Phase_Triple := [0.0, 0.0, 0.0];
+      L_Sum_Abs_W  : Phase_Triple := [0.0, 0.0, 0.0];
+      Max_Spread_W : IEEE_Float_64 := 0.0;
+      Max_Spread_A : IEEE_Float_64 := 0.0;
+
+      V_Vecs       : Phase_Vecs;
+      Unb_Vec      : Dbl_Vecs.Vector;
+      B10m         : B10m_Vecs.Vector;
+
+      Freq_Vec     : Dbl_Vecs.Vector;
+      B10s         : B10s_Vecs.Vector;
+      Sym_R        : Phase_Vecs;
+      Asym_R       : Phase_Vecs;
+      All_Sym_R    : Dbl_Vecs.Vector;
+      All_Asym_R   : Dbl_Vecs.Vector;
+      Steps        : Step_Vecs.Vector;
+      Freq_From_Ms : constant Integer_64 := Integer_64'Max (From_Ms, To_Ms - 7 * 86_400_000);
+   begin
+      Ada_JSON.Set_Field (Root, "from_ms", Ada_JSON.Int_64 (From_Ms));
+      Ada_JSON.Set_Field (Root, "to_ms", Ada_JSON.Int_64 (To_Ms));
+
+      Open_Read_Only (DB, DB_Path);
+
+      --  1. Overall phase asymmetry & sample count
+      Prepare
+        (DB,
+         "SELECT COUNT(*), " &
+         "AVG(l1_power_w), AVG(l2_power_w), AVG(l3_power_w), " &
+         "MAX(ABS(l1_power_w)), MAX(ABS(l2_power_w)), MAX(ABS(l3_power_w)), " &
+         "AVG(l1_current_a), AVG(l2_current_a), AVG(l3_current_a), " &
+         "MAX(l1_current_a), MAX(l2_current_a), MAX(l3_current_a), " &
+         "SUM(ABS(l1_power_w)), SUM(ABS(l2_power_w)), SUM(ABS(l3_power_w)), " &
+         "MAX(MAX(l1_power_w, l2_power_w, l3_power_w) - MIN(l1_power_w, l2_power_w, l3_power_w)), " &
+         "MAX(MAX(l1_current_a, l2_current_a, l3_current_a) - MIN(l1_current_a, l2_current_a, l3_current_a)) " &
+         "FROM ksem_samples WHERE ts_ms BETWEEN ? AND ?;",
+         Stmt);
+      Bind (Stmt, 1, From_Ms);
+      Bind (Stmt, 2, To_Ms);
+      if Step (Stmt) = SQLITE_ROW then
+         Sample_Count := Col_I64 (Stmt, 0);
+         for P in 1 .. 3 loop
+            L_Avg_W (P)     := Col_Double (Stmt, P);
+            L_Max_W (P)     := Col_Double (Stmt, 3 + P);
+            L_Avg_A (P)     := Col_Double (Stmt, 6 + P);
+            L_Max_A (P)     := Col_Double (Stmt, 9 + P);
+            L_Sum_Abs_W (P) := Col_Double (Stmt, 12 + P);
+         end loop;
+         Max_Spread_W := Col_Double (Stmt, 16);
+         Max_Spread_A := Col_Double (Stmt, 17);
+      end if;
+      Finalize (Stmt);
+      Ada_JSON.Set_Field (Root, "sample_count", Ada_JSON.Int_64 (Sample_Count));
+
+      --  2. EN 50160 10-minute RMS voltage, unbalance, and phase-share timeline
+      Prepare
+        (DB,
+         "SELECT (ts_ms / 600000) * 600000 AS b, " &
+         "AVG(l1_voltage_v * l1_voltage_v), " &
+         "AVG(l2_voltage_v * l2_voltage_v), " &
+         "AVG(l3_voltage_v * l3_voltage_v), " &
+         "AVG(l1_power_w), AVG(l2_power_w), AVG(l3_power_w) " &
+         "FROM ksem_samples " &
+         "WHERE ts_ms BETWEEN ? AND ? " &
+         "AND l1_voltage_v > 100 AND l2_voltage_v > 100 AND l3_voltage_v > 100 " &
+         "GROUP BY b ORDER BY b ASC;",
+         Stmt);
+      Bind (Stmt, 1, From_Ms);
+      Bind (Stmt, 2, To_Ms);
+      while Step (Stmt) = SQLITE_ROW loop
+         declare
+            Rec    : Bucket_10m;
+            V_Min  : IEEE_Float_64;
+            V_Max  : IEEE_Float_64;
+            V_Mean : IEEE_Float_64;
+         begin
+            Rec.Ts_Ms := Col_I64 (Stmt, 0);
+            for P in 1 .. 3 loop
+               Rec.V (P) := Safe_Sqrt (Col_Double (Stmt, P));
+               Rec.P (P) := Col_Double (Stmt, 3 + P);
+               V_Vecs (P).Append (Rec.V (P));
+            end loop;
+            V_Min  := IEEE_Float_64'Min (Rec.V (1), IEEE_Float_64'Min (Rec.V (2), Rec.V (3)));
+            V_Max  := IEEE_Float_64'Max (Rec.V (1), IEEE_Float_64'Max (Rec.V (2), Rec.V (3)));
+            V_Mean := (Rec.V (1) + Rec.V (2) + Rec.V (3)) / 3.0;
+            if V_Mean > 1.0 then
+               Rec.Unb := 100.0 * (V_Max - V_Min) / V_Mean;
+               Unb_Vec.Append (Rec.Unb);
+            end if;
+            B10m.Append (Rec);
+         end;
+      end loop;
+      Finalize (Stmt);
+
+      --  3. EN 50160 10-second frequency & load-step grid impedance (capped to last 7 days)
+      Prepare
+        (DB,
+         "SELECT (ts_ms / 10000) * 10000 AS b, " &
+         "AVG(freq_hz), " &
+         "AVG(l1_voltage_v), AVG(l2_voltage_v), AVG(l3_voltage_v), " &
+         "AVG(CASE WHEN l1_power_w >= 0 THEN l1_current_a ELSE -l1_current_a END), " &
+         "AVG(CASE WHEN l2_power_w >= 0 THEN l2_current_a ELSE -l2_current_a END), " &
+         "AVG(CASE WHEN l3_power_w >= 0 THEN l3_current_a ELSE -l3_current_a END) " &
+         "FROM ksem_samples " &
+         "WHERE ts_ms BETWEEN ? AND ? " &
+         "AND l1_voltage_v > 100 AND l2_voltage_v > 100 AND l3_voltage_v > 100 " &
+         "GROUP BY b ORDER BY b ASC;",
+         Stmt);
+      Bind (Stmt, 1, Freq_From_Ms);
+      Bind (Stmt, 2, To_Ms);
+      while Step (Stmt) = SQLITE_ROW loop
+         declare
+            F   : constant IEEE_Float_64 := Col_Double (Stmt, 1);
+            Rec : Bucket_10s;
+         begin
+            Rec.Ts_Ms := Col_I64 (Stmt, 0);
+            if F > 40.0 and then F < 70.0 then
+               Freq_Vec.Append (F);
+            end if;
+            for P in 1 .. 3 loop
+               Rec.V (P)     := Col_Double (Stmt, 1 + P);
+               Rec.I_Sgn (P) := Col_Double (Stmt, 4 + P);
+            end loop;
+            B10s.Append (Rec);
+         end;
+      end loop;
+      Finalize (Stmt);
+      Close (DB);
+
+      --  Detect clean steady-state load steps (3P balanced -> R_L, 1P -> R_L+N)
+      declare
+         Len          : constant Natural := Natural (B10s.Length);
+         Last_Step_Ts : Integer_64 := 0;
+         Steps_3P     : Natural := 0;
+         Steps_1P     : Natural := 0;
+      begin
+         if Len >= 6 then
+            for I in 2 .. Len - 3 loop
+               declare
+                  A_Prev  : constant Bucket_10s := B10s (I - 1);
+                  A       : constant Bucket_10s := B10s (I);
+                  B_After : constant Bucket_10s := B10s (I + 2);
+                  B_Next  : constant Bucket_10s := B10s (I + 3);
+                  Contig  : constant Boolean :=
+                    B_After.Ts_Ms - A.Ts_Ms <= 30_000
+                    and then A.Ts_Ms - A_Prev.Ts_Ms <= 20_000
+                    and then B_Next.Ts_Ms - B_After.Ts_Ms <= 20_000
+                    and then B_After.Ts_Ms >= Last_Step_Ts + 30_000;
+                  Pre_OK  : Boolean := True;
+                  Post_OK : Boolean := True;
+                  DI      : Phase_Triple := [0.0, 0.0, 0.0];
+                  DV      : Phase_Triple := [0.0, 0.0, 0.0];
+               begin
+                  if Contig then
+                     for P in 1 .. 3 loop
+                        if abs (A.I_Sgn (P) - A_Prev.I_Sgn (P)) >= 1.0 then
+                           Pre_OK := False;
+                        end if;
+                        if abs (B_Next.I_Sgn (P) - B_After.I_Sgn (P)) >= 1.0 then
+                           Post_OK := False;
+                        end if;
+                        DI (P) := B_After.I_Sgn (P) - A.I_Sgn (P);
+                        DV (P) := B_After.V (P) - A.V (P);
+                     end loop;
+
+                     if Pre_OK and then Post_OK then
+                        declare
+                           All_Big   : constant Boolean :=
+                             abs (DI (1)) >= 4.0 and then abs (DI (2)) >= 4.0 and then abs (DI (3)) >= 4.0;
+                           Same_Sign : constant Boolean :=
+                             (DI (1) > 0.0 and then DI (2) > 0.0 and then DI (3) > 0.0)
+                             or else (DI (1) < 0.0 and then DI (2) < 0.0 and then DI (3) < 0.0);
+                        begin
+                           if All_Big and then Same_Sign then
+                              declare
+                                 Cnt_R  : Natural := 0;
+                                 Sum_R  : IEEE_Float_64 := 0.0;
+                                 Sum_DI : IEEE_Float_64 := 0.0;
+                                 Sum_DV : IEEE_Float_64 := 0.0;
+                              begin
+                                 for P in 1 .. 3 loop
+                                    declare
+                                       R : constant IEEE_Float_64 := (-DV (P) / DI (P)) * 1000.0;
+                                    begin
+                                       if R >= 10.0 and then R <= 1500.0 then
+                                          Sym_R (P).Append (R);
+                                          All_Sym_R.Append (R);
+                                          Sum_R  := Sum_R + R;
+                                          Sum_DI := Sum_DI + DI (P);
+                                          Sum_DV := Sum_DV + DV (P);
+                                          Cnt_R  := Cnt_R + 1;
+                                       end if;
+                                    end;
+                                 end loop;
+                                 if Cnt_R > 0 then
+                                    Steps_3P     := Steps_3P + 1;
+                                    Last_Step_Ts := B_After.Ts_Ms;
+                                    Steps.Append
+                                      (Step_Record'
+                                         (Ts_Ms   => B_After.Ts_Ms,
+                                          Is_3P   => True,
+                                          Channel => To_Unbounded_String ("L1-L3"),
+                                          Delta_I => Sum_DI / IEEE_Float_64 (Cnt_R),
+                                          Delta_V => Sum_DV / IEEE_Float_64 (Cnt_R),
+                                          R_mOhm  => Sum_R / IEEE_Float_64 (Cnt_R)));
+                                 end if;
+                              end;
+                           else
+                              declare
+                                 Big_Cnt : Natural := 0;
+                                 Big_P   : Positive := 1;
+                                 Others_Quiet : Boolean := True;
+                              begin
+                                 for P in 1 .. 3 loop
+                                    if abs (DI (P)) >= 4.0 then
+                                       Big_Cnt := Big_Cnt + 1;
+                                       Big_P   := P;
+                                    elsif abs (DI (P)) >= 1.5 then
+                                       Others_Quiet := False;
+                                    end if;
+                                 end loop;
+                                 if Big_Cnt = 1 and then Others_Quiet then
+                                    declare
+                                       R : constant IEEE_Float_64 := (-DV (Big_P) / DI (Big_P)) * 1000.0;
+                                       Ch : constant String :=
+                                         (if Big_P = 1 then "L1" elsif Big_P = 2 then "L2" else "L3");
+                                    begin
+                                       if R >= 10.0 and then R <= 1500.0 then
+                                          Asym_R (Big_P).Append (R);
+                                          All_Asym_R.Append (R);
+                                          Steps_1P     := Steps_1P + 1;
+                                          Last_Step_Ts := B_After.Ts_Ms;
+                                          Steps.Append
+                                            (Step_Record'
+                                               (Ts_Ms   => B_After.Ts_Ms,
+                                                Is_3P   => False,
+                                                Channel => To_Unbounded_String (Ch),
+                                                Delta_I => DI (Big_P),
+                                                Delta_V => DV (Big_P),
+                                                R_mOhm  => R));
+                                       end if;
+                                    end;
+                                 end if;
+                              end;
+                           end if;
+                        end;
+                     end if;
+                  end if;
+               end;
+            end loop;
+         end if;
+
+         --  Assemble EN 50160 summary object
+         declare
+            EN_Obj   : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+            Volt_Obj : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+            Unb_Obj  : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+            Freq_Obj : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+            L1_OK    : Boolean := False;
+            L2_OK    : Boolean := False;
+            L3_OK    : Boolean := False;
+            Unb_OK   : Boolean := False;
+            Freq_OK  : Boolean := False;
+            Unb_N    : constant Natural := Natural (Unb_Vec.Length);
+            Unb_Max  : IEEE_Float_64 := 0.0;
+            Unb_InB  : IEEE_Float_64 := 0.0;
+            Freq_N   : constant Natural := Natural (Freq_Vec.Length);
+            F_Min    : IEEE_Float_64 := 0.0;
+            F_Max    : IEEE_Float_64 := 0.0;
+            F_InB    : IEEE_Float_64 := 0.0;
+            F_Tight  : IEEE_Float_64 := 0.0;
+         begin
+            Ada_JSON.Set_Field (Volt_Obj, "l1", Build_Phase_Voltage_Obj (V_Vecs (1), L1_OK));
+            Ada_JSON.Set_Field (Volt_Obj, "l2", Build_Phase_Voltage_Obj (V_Vecs (2), L2_OK));
+            Ada_JSON.Set_Field (Volt_Obj, "l3", Build_Phase_Voltage_Obj (V_Vecs (3), L3_OK));
+            Ada_JSON.Set_Field (EN_Obj, "voltages", Volt_Obj);
+
+            Dbl_Sort.Sort (Unb_Vec);
+            if Unb_N > 0 then
+               Unb_Max := Unb_Vec (Unb_N);
+               Unb_InB := In_Band_Pct (Unb_Vec, 0.0, 2.0);
+            end if;
+            Unb_OK := Unb_N > 0 and then Unb_InB >= 95.0;
+            Monitor.JSON.Set_Safe_Double (Unb_Obj, "avg_pct", Mean_Vec (Unb_Vec), 2);
+            Monitor.JSON.Set_Safe_Double (Unb_Obj, "p95_pct", Percentile (Unb_Vec, 0.95), 2);
+            Monitor.JSON.Set_Safe_Double (Unb_Obj, "max_pct", Unb_Max, 2);
+            Monitor.JSON.Set_Safe_Double (Unb_Obj, "in_band_pct", Unb_InB, 2);
+            Ada_JSON.Set_Field (Unb_Obj, "compliant", Unb_OK);
+            Ada_JSON.Set_Field (EN_Obj, "unbalance", Unb_Obj);
+
+            Dbl_Sort.Sort (Freq_Vec);
+            if Freq_N > 0 then
+               F_Min   := Freq_Vec (1);
+               F_Max   := Freq_Vec (Freq_N);
+               F_InB   := In_Band_Pct (Freq_Vec, 49.5, 50.5);
+               F_Tight := In_Band_Pct (Freq_Vec, 49.9, 50.1);
+            end if;
+            Freq_OK := Freq_N > 0 and then F_InB >= 99.5 and then F_Min >= 47.0 and then F_Max <= 52.0;
+            Monitor.JSON.Set_Safe_Double (Freq_Obj, "min_hz", F_Min, 3);
+            Monitor.JSON.Set_Safe_Double (Freq_Obj, "p005_hz", Percentile (Freq_Vec, 0.005), 3);
+            Monitor.JSON.Set_Safe_Double (Freq_Obj, "avg_hz", Mean_Vec (Freq_Vec), 4);
+            Monitor.JSON.Set_Safe_Double (Freq_Obj, "p995_hz", Percentile (Freq_Vec, 0.995), 3);
+            Monitor.JSON.Set_Safe_Double (Freq_Obj, "max_hz", F_Max, 3);
+            Monitor.JSON.Set_Safe_Double (Freq_Obj, "in_band_pct", F_InB, 2);
+            Monitor.JSON.Set_Safe_Double (Freq_Obj, "in_tight_pct", F_Tight, 2);
+            Ada_JSON.Set_Field (Freq_Obj, "compliant", Freq_OK);
+            Ada_JSON.Set_Field (EN_Obj, "frequency", Freq_Obj);
+
+            Ada_JSON.Set_Field (EN_Obj, "buckets_10m_count", Ada_JSON.Int_64 (Integer_64 (B10m.Length)));
+            Ada_JSON.Set_Field (EN_Obj, "buckets_10s_count", Ada_JSON.Int_64 (Integer_64 (B10s.Length)));
+            Ada_JSON.Set_Field
+              (EN_Obj, "compliant",
+               (not B10m.Is_Empty) and then L1_OK and then L2_OK and then L3_OK
+               and then Unb_OK and then Freq_OK);
+            Ada_JSON.Set_Field (Root, "en50160", EN_Obj);
+         end;
+
+         --  Assemble grid impedance object
+         declare
+            Imp_Obj   : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+            Ph_Obj    : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+            Steps_Arr : Ada_JSON.JSON_Array := Ada_JSON.Empty_Array;
+         begin
+            Set_Opt_Median (Imp_Obj, "r_l_mohm", All_Sym_R);
+            Set_Opt_Median (Imp_Obj, "r_ln_mohm", All_Asym_R);
+            if (not All_Sym_R.Is_Empty) and then (not All_Asym_R.Is_Empty) then
+               Monitor.JSON.Set_Safe_Double
+                 (Imp_Obj, "r_n_mohm",
+                  IEEE_Float_64'Max (0.0, Percentile (All_Asym_R, 0.5) - Percentile (All_Sym_R, 0.5)),
+                  1);
+            else
+               Ada_JSON.Set_Field (Imp_Obj, "r_n_mohm", Ada_JSON.JSON_Null);
+            end if;
+            Ada_JSON.Set_Field (Imp_Obj, "steps_3p", Integer (Steps_3P));
+            Ada_JSON.Set_Field (Imp_Obj, "steps_1p", Integer (Steps_1P));
+
+            for P in 1 .. 3 loop
+               declare
+                  PO  : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+                  Key : constant String :=
+                    (if P = 1 then "l1" elsif P = 2 then "l2" else "l3");
+               begin
+                  Set_Opt_Median (PO, "r_l_mohm", Sym_R (P));
+                  Set_Opt_Median (PO, "r_ln_mohm", Asym_R (P));
+                  Ada_JSON.Set_Field (PO, "steps_3p", Integer (Sym_R (P).Length));
+                  Ada_JSON.Set_Field (PO, "steps_1p", Integer (Asym_R (P).Length));
+                  Ada_JSON.Set_Field (Ph_Obj, Key, PO);
+               end;
+            end loop;
+            Ada_JSON.Set_Field (Imp_Obj, "phases", Ph_Obj);
+
+            declare
+               Total_S : constant Natural := Natural (Steps.Length);
+               Stop_At : constant Natural := (if Total_S > 10 then Total_S - 9 else 1);
+            begin
+               if Total_S > 0 then
+                  for Idx in reverse Stop_At .. Total_S loop
+                     declare
+                        SR : constant Step_Record := Steps (Idx);
+                        SO : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+                     begin
+                        Ada_JSON.Set_Field (SO, "ts_ms", Ada_JSON.Int_64 (SR.Ts_Ms));
+                        Ada_JSON.Set_Field (SO, "kind", String'(if SR.Is_3P then "3P" else "1P"));
+                        Ada_JSON.Set_Field (SO, "channel", To_String (SR.Channel));
+                        Monitor.JSON.Set_Safe_Double (SO, "delta_i_a", SR.Delta_I, 2);
+                        Monitor.JSON.Set_Safe_Double (SO, "delta_v_v", SR.Delta_V, 2);
+                        Monitor.JSON.Set_Safe_Double (SO, "r_mohm", SR.R_mOhm, 1);
+                        Ada_JSON.Append (Steps_Arr, SO);
+                     end;
+                  end loop;
+               end if;
+            end;
+            Ada_JSON.Set_Field (Imp_Obj, "recent_steps", Steps_Arr);
+            Ada_JSON.Set_Field (Root, "impedance", Imp_Obj);
+         end;
+      end;
+
+      --  Assemble phase asymmetry object
+      declare
+         Asym_Obj : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+         Sum_All  : constant IEEE_Float_64 := L_Sum_Abs_W (1) + L_Sum_Abs_W (2) + L_Sum_Abs_W (3);
+      begin
+         for P in 1 .. 3 loop
+            declare
+               Sfx   : constant String := (if P = 1 then "l1" elsif P = 2 then "l2" else "l3");
+               Share : constant IEEE_Float_64 :=
+                 (if Sum_All > 0.0 then 100.0 * L_Sum_Abs_W (P) / Sum_All else 0.0);
+            begin
+               Monitor.JSON.Set_Safe_Double (Asym_Obj, Sfx & "_avg_w", L_Avg_W (P), 1);
+               Monitor.JSON.Set_Safe_Double (Asym_Obj, Sfx & "_max_w", L_Max_W (P), 1);
+               Monitor.JSON.Set_Safe_Double (Asym_Obj, Sfx & "_avg_a", L_Avg_A (P), 2);
+               Monitor.JSON.Set_Safe_Double (Asym_Obj, Sfx & "_max_a", L_Max_A (P), 2);
+               Monitor.JSON.Set_Safe_Double (Asym_Obj, Sfx & "_share_pct", Share, 1);
+            end;
+         end loop;
+         Monitor.JSON.Set_Safe_Double (Asym_Obj, "max_spread_w", Max_Spread_W, 1);
+         Monitor.JSON.Set_Safe_Double (Asym_Obj, "max_spread_a", Max_Spread_A, 2);
+         Ada_JSON.Set_Field (Root, "phase_asymmetry", Asym_Obj);
+      end;
+
+      --  Assemble downsampled 10-min timeline (<= 240 points)
+      declare
+         TL_Arr  : Ada_JSON.JSON_Array := Ada_JSON.Empty_Array;
+         Total_B : constant Natural := Natural (B10m.Length);
+         Step_Sz : constant Positive := (if Total_B > 240 then (Total_B + 239) / 240 else 1);
+         Idx     : Positive := 1;
+      begin
+         while Idx <= Total_B loop
+            declare
+               Stop_Idx : constant Positive := Positive'Min (Total_B, Idx + Step_Sz - 1);
+               Cnt      : constant IEEE_Float_64 := IEEE_Float_64 (Stop_Idx - Idx + 1);
+               V_Sum    : Phase_Triple := [0.0, 0.0, 0.0];
+               P_Sum    : Phase_Triple := [0.0, 0.0, 0.0];
+               Unb_Sum  : IEEE_Float_64 := 0.0;
+               Last_Ts  : Integer_64 := 0;
+               PO       : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+            begin
+               for J in Idx .. Stop_Idx loop
+                  Last_Ts := B10m (J).Ts_Ms;
+                  Unb_Sum := Unb_Sum + B10m (J).Unb;
+                  for K in 1 .. 3 loop
+                     V_Sum (K) := V_Sum (K) + B10m (J).V (K);
+                     P_Sum (K) := P_Sum (K) + B10m (J).P (K);
+                  end loop;
+               end loop;
+
+               declare
+                  P_Avg   : constant Phase_Triple :=
+                    [P_Sum (1) / Cnt, P_Sum (2) / Cnt, P_Sum (3) / Cnt];
+                  Abs_Tot : constant IEEE_Float_64 :=
+                    abs (P_Avg (1)) + abs (P_Avg (2)) + abs (P_Avg (3));
+               begin
+                  Ada_JSON.Set_Field (PO, "ts_ms", Ada_JSON.Int_64 (Last_Ts));
+                  Monitor.JSON.Set_Safe_Double (PO, "l1_v", V_Sum (1) / Cnt, 2);
+                  Monitor.JSON.Set_Safe_Double (PO, "l2_v", V_Sum (2) / Cnt, 2);
+                  Monitor.JSON.Set_Safe_Double (PO, "l3_v", V_Sum (3) / Cnt, 2);
+                  Monitor.JSON.Set_Safe_Double (PO, "unbalance_pct", Unb_Sum / Cnt, 2);
+                  Monitor.JSON.Set_Safe_Double (PO, "l1_w", P_Avg (1), 1);
+                  Monitor.JSON.Set_Safe_Double (PO, "l2_w", P_Avg (2), 1);
+                  Monitor.JSON.Set_Safe_Double (PO, "l3_w", P_Avg (3), 1);
+                  if Abs_Tot > 0.0 then
+                     Monitor.JSON.Set_Safe_Double (PO, "l1_share_pct", 100.0 * abs (P_Avg (1)) / Abs_Tot, 1);
+                     Monitor.JSON.Set_Safe_Double (PO, "l2_share_pct", 100.0 * abs (P_Avg (2)) / Abs_Tot, 1);
+                     Monitor.JSON.Set_Safe_Double (PO, "l3_share_pct", 100.0 * abs (P_Avg (3)) / Abs_Tot, 1);
+                  else
+                     Monitor.JSON.Set_Safe_Double (PO, "l1_share_pct", 0.0, 1);
+                     Monitor.JSON.Set_Safe_Double (PO, "l2_share_pct", 0.0, 1);
+                     Monitor.JSON.Set_Safe_Double (PO, "l3_share_pct", 0.0, 1);
+                  end if;
+               end;
+
+               Ada_JSON.Append (TL_Arr, PO);
+               exit when Stop_Idx = Total_B;
+               Idx := Stop_Idx + 1;
+            end;
+         end loop;
+         Ada_JSON.Set_Field (Root, "timeline", TL_Arr);
+      end;
+
+      return Ada_JSON.Write (Root, Compact => True);
+   exception
+      when others =>
+         Finalize (Stmt);
+         Close (DB);
+         raise;
+   end Query_Grid_Quality_JSON;
 
    ---------------------------------
    -- Query_Energy_Summary_JSON --

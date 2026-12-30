@@ -103,6 +103,7 @@ The React dashboard connects to `ws://<host>:<port>/ws` for server-pushed update
 | `GET /api/history?from=<ms>&to=<ms>&buckets=<n>` | Time series (raw millisecond resolution for short windows, automatic SQL bucketing with min/max for longer windows) |
 | `GET /api/mppt/history?from=<ms>&to=<ms>&buckets=<n>` | Per-string MPPT time series (V, A, W) |
 | `GET /api/ksem/phases?from=<ms>&to=<ms>&buckets=<n>` | 3-phase history (L1/L2/L3 W, V, A, frequency, VA, VAR, PF) |
+| `GET /api/grid/quality?from=<ms>&to=<ms>` | EN 50160 power-quality report (10-min RMS voltages/unbalance, 10-s frequency percentiles), automatic load-step grid impedance estimation (`R_L`, `R_L+N`, `R_N`), and per-phase load asymmetry |
 | `GET /api/energy/summary?days=<n>` | Daily energy balance (yield, grid import, grid export in kWh) |
 | `GET /api/events?from=<ms>&to=<ms>&limit=<n>&severity=<...>&source=<...>` | Recorded power-quality & system events (summary + event list, newest first) |
 | `GET /api/events/trace?id=<n>` | Event metadata plus captured raw pre-/during-/post-trigger waveform trace |
