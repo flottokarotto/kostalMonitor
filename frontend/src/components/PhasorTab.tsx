@@ -1,4 +1,5 @@
 import type { LiveSnapshot } from '../api';
+import { inverterStateLabel } from '../format';
 import { useI18n } from '../i18n';
 import { PhasorDiagram } from './PhasorDiagram';
 
@@ -7,7 +8,7 @@ interface PhasorTabProps {
 }
 
 export function PhasorTab({ live }: PhasorTabProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const k = live.ksem;
   const inv = live.inverter;
   const ksemActive = live.stats.ksem.enabled && live.ksem.valid;
@@ -64,7 +65,7 @@ export function PhasorTab({ live }: PhasorTabProps) {
         <div className="col-6">
           <PhasorDiagram
             title={t.phasorInvTitle}
-            subtitle={`${live.meta.inverter.model || 'PLENTICORE'} · ${live.stats.inverter.effective_hz.toFixed(1)} Hz`}
+            subtitle={`${live.meta.inverter.model || 'PLENTICORE'} · ${inverterStateLabel(inv.op_state, lang)} · ${live.stats.inverter.effective_hz.toFixed(1)} Hz`}
             connected={live.stats.inverter.connected}
             apparentVA={inv.ac_va}
             realW={inv.ac_power_w}

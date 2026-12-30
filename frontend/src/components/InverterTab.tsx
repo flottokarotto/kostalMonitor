@@ -188,7 +188,7 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
         <div className="col-12">
           <PhasorDiagram
             title={t.phasorInvEmbeddedTitle}
-            subtitle={t.phasorInvEmbeddedSub}
+            subtitle={`${t.phasorInvEmbeddedSub} · ${inverterStateLabel(inv.op_state, lang)}`}
             connected={live.stats.inverter.connected}
             apparentVA={inv.ac_va}
             realW={inv.ac_power_w}
