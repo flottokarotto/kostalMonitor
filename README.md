@@ -442,6 +442,19 @@ sudo systemctl restart kostal-monitor
 journalctl -u kostal-monitor -f
 ```
 
+### Installed Files & Directory Layout
+
+| Path / Resource | Owner & Mode | Purpose & Rationale | On `--uninstall` |
+|---|---|---|---|
+| `/opt/kostalMonitor` (`--install-dir`) | `kostal:kostal` | Git checkout, release binary (`bin/kostal_monitor`), and built React dashboard (`web/dist/`). Placed under `/opt` (FHS add-on software) and read-only at runtime under `ProtectSystem=strict`. | Removed |
+| `/opt/kostalMonitor/.alire` | `kostal:kostal` | Self-contained Alire cache and pinned `gnat_native=14.2.1` / `gprbuild=25.0.1` toolchain. Kept inside `/opt` so `libgnat-14.so` and `libgnarl-14.so` stay readable under `ProtectHome=true` without modifying any global toolchain. | Removed (with `/opt/kostalMonitor`) |
+| `/var/lib/kostal-monitor` (`--data-dir`) | `kostal:kostal` (`0750`) | Persistent SQLite database (`kostal_monitor.db`, `-wal`, `-shm`). Follows FHS for mutable service state and is the **only** directory granted write access via `ReadWritePaths=`. | **Preserved** |
+| `/etc/kostal_monitor.conf` | `root:kostal` (`0640`) | Runtime configuration (created from `kostal_monitor.conf.example` with SD-card-friendly `flush_interval_ms = 2000`; never overwritten on re-run). Owned by `root` so the daemon can read but not modify it. | **Preserved** |
+| `/etc/systemd/system/kostal-monitor.service` | `root:root` (`0644`) | Hardened `systemd` unit (`User=kostal`, `NoNewPrivileges=true`, `PrivateTmp=true`, `ProtectSystem=strict`, `ProtectHome=true`). Standard path for locally installed services. | Removed |
+| `/usr/local/bin/alr` | `root:root` (`0755`) | Alire `2.1.1` CLI (installed only if no `alr >= 2.0` is already present). Placed in `/usr/local/bin` for locally installed binaries outside APT. | Kept |
+| System account `kostal:kostal` | `--system`, `/usr/sbin/nologin` | Dedicated unprivileged account isolating the daemon from interactive users and restricting write permissions to `--data-dir`. | Kept |
+| APT packages (`git`, `curl`, `ca-certificates`, `unzip`, `make`, `build-essential`, `pkg-config`, `libssl-dev`, `xz-utils`, Node.js 22 LTS) | System | Build and runtime dependencies (Node.js 22 LTS from NodeSource is skipped if Node ≥ 20 is present or `--skip-frontend` is passed). | Kept |
+
 > **Note:** Prebuilt Alire & GNAT 14 binaries require **64-bit** Raspberry Pi OS (`aarch64`). On boards with less than `1.5 GB` total RAM + swap, enable temporary swap before compiling.
 
 Manual deployment files: [deploy/kostal-monitor.service](deploy/kostal-monitor.service) and [kostal_monitor.conf.example](kostal_monitor.conf.example).
