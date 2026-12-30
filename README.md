@@ -255,6 +255,7 @@ Observed on real **KOSTAL Smart Energy Meter G2** (`Model 203`) and **PLENTICORE
 - **PLENTICORE Model 103 firmware quirks**:
   - In `OFF` state (`W = 0`, `VA = 0`), the inverter firmware can report a bogus non-zero reactive power register (`0x69A1 = 27041 var`). `Monitor.Modbus_Kostal.Sanitize_Sample` clamps `AC_VAR` to `0` whenever `|Q| > max(|S|, |P|) · 1.25 + 100`.
   - The inverter also reports a hardcoded `PF = 1.000` (`1000 × 10⁻³`) both when idle and during periods with real reactive power. The UI renders `—` when current and power are zero, and falls back to $|P| / S$ whenever a reported `PF ≈ 1.000` contradicts `|Q| > 20 var`.
+- **Single source of truth for duplicate grid metrics**: Whenever a KSEM is configured, KostalMonitor prefers the KSEM's higher-precision grid frequency and L1/L2/L3 phase voltages over the inverter's duplicates. The inverter's `ac_voltage_l1..l3` and `ac_freq_hz` are stored as `NULL` in SQLite (`inverter_samples`), returned as `null` in `/api/live`, and hidden in the inverter UI/phasor table (with KSEM voltages still driving the SVG dial reference axes). In inverter-only setups without a KSEM, all inverter grid metrics are recorded and displayed automatically.
 
 ## Database Schema (SQLite)
 
@@ -291,11 +292,11 @@ CREATE TABLE IF NOT EXISTS inverter_samples (
   id INTEGER PRIMARY KEY,         -- Monotonic surrogate key (immune to clock jumps)
   ts_ms INTEGER NOT NULL,         -- UTC Unix epoch in milliseconds
   ac_power_w REAL,
-  ac_voltage_l1 REAL,
-  ac_voltage_l2 REAL,
-  ac_voltage_l3 REAL,
+  ac_voltage_l1 REAL,             -- NULL when KSEM is active
+  ac_voltage_l2 REAL,             -- NULL when KSEM is active
+  ac_voltage_l3 REAL,             -- NULL when KSEM is active
   ac_current_a REAL,
-  ac_freq_hz REAL,
+  ac_freq_hz REAL,                -- NULL when KSEM is active
   ac_va REAL,
   ac_var REAL,
   ac_pf REAL,

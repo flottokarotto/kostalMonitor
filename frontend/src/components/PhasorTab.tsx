@@ -10,6 +10,7 @@ export function PhasorTab({ live }: PhasorTabProps) {
   const { t } = useI18n();
   const k = live.ksem;
   const inv = live.inverter;
+  const ksemActive = live.stats.ksem.enabled && live.ksem.valid;
 
   return (
     <>
@@ -69,11 +70,12 @@ export function PhasorTab({ live }: PhasorTabProps) {
             realW={inv.ac_power_w}
             reactiveVAR={inv.ac_var}
             powerFactor={inv.ac_pf}
-            frequencyHz={inv.ac_freq_hz}
+            frequencyHz={ksemActive ? k.freq_hz : (inv.ac_freq_hz ?? 0)}
+            showGridMetrics={!ksemActive}
             phases={[
-              { label: '1', voltageV: inv.ac_voltage_l1_v, currentA: inv.ac_current_l1_a },
-              { label: '2', voltageV: inv.ac_voltage_l2_v, currentA: inv.ac_current_l2_a },
-              { label: '3', voltageV: inv.ac_voltage_l3_v, currentA: inv.ac_current_l3_a },
+              { label: '1', voltageV: ksemActive ? k.l1.voltage_v : (inv.ac_voltage_l1_v ?? 0), currentA: inv.ac_current_l1_a },
+              { label: '2', voltageV: ksemActive ? k.l2.voltage_v : (inv.ac_voltage_l2_v ?? 0), currentA: inv.ac_current_l2_a },
+              { label: '3', voltageV: ksemActive ? k.l3.voltage_v : (inv.ac_voltage_l3_v ?? 0), currentA: inv.ac_current_l3_a },
             ]}
           />
         </div>

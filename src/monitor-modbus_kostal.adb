@@ -566,6 +566,16 @@ package body Monitor.Modbus_Kostal is
                            Monitor.Events.Process_Inverter (Ev_Rec, S, Now_M, Ev_Buf, Ev_Cnt);
                            Push_Emitted;
 
+                           --  When KSEM is active, drop redundant inverter grid frequency/voltages
+                           --  so the higher-precision KSEM values are the single source of truth.
+                           if not Mon_Grid then
+                              S.Has_Grid_Metrics := False;
+                              S.AC_Voltage_L1_V  := 0.0;
+                              S.AC_Voltage_L2_V  := 0.0;
+                              S.AC_Voltage_L3_V  := 0.0;
+                              S.AC_Frequency_Hz  := 0.0;
+                           end if;
+
                            Monitor.Filter.Update (Filter, S, Now_M, Filter_Tau_Ms, Filtered);
 
                            Persist := First_Persist

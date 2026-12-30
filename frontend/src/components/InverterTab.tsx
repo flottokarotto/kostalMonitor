@@ -25,6 +25,7 @@ const STRING_COLORS = ['#f59e0b', '#38bdf8', '#a78bfa', '#34d399'];
 export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
   const { lang, t } = useI18n();
   const inv = live.inverter;
+  const ksemActive = live.stats.ksem.enabled && live.ksem.valid;
 
   const stringIds = Object.keys(mpptHistory?.strings ?? {}).sort();
   const mergedMap = new Map<number, Record<string, number | null>>();
@@ -58,7 +59,9 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
           <div className="kpi-head"><span>{t.acOutputPower}</span></div>
           <div className="kpi-value">{fmtPower(inv.ac_power_w)}</div>
           <div className="kpi-sub">
-            {fmtNum(inv.ac_freq_hz, 3, 'Hz')} · cos φ {fmtPowerFactor(inv.ac_pf, inv.ac_power_w, inv.ac_va, inv.ac_var, Math.max(Math.abs(inv.ac_current_a), Math.abs(inv.ac_current_l1_a), Math.abs(inv.ac_current_l2_a), Math.abs(inv.ac_current_l3_a)), t.inductive, t.capacitive)}
+            {ksemActive || inv.ac_freq_hz === null
+              ? `cos φ ${fmtPowerFactor(inv.ac_pf, inv.ac_power_w, inv.ac_va, inv.ac_var, Math.max(Math.abs(inv.ac_current_a), Math.abs(inv.ac_current_l1_a), Math.abs(inv.ac_current_l2_a), Math.abs(inv.ac_current_l3_a)), t.inductive, t.capacitive)}`
+              : `${fmtNum(inv.ac_freq_hz, 3, 'Hz')} · cos φ ${fmtPowerFactor(inv.ac_pf, inv.ac_power_w, inv.ac_va, inv.ac_var, Math.max(Math.abs(inv.ac_current_a), Math.abs(inv.ac_current_l1_a), Math.abs(inv.ac_current_l2_a), Math.abs(inv.ac_current_l3_a)), t.inductive, t.capacitive)}`}
           </div>
         </div>
 
@@ -191,11 +194,12 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
             realW={inv.ac_power_w}
             reactiveVAR={inv.ac_var}
             powerFactor={inv.ac_pf}
-            frequencyHz={inv.ac_freq_hz}
+            frequencyHz={ksemActive ? live.ksem.freq_hz : (inv.ac_freq_hz ?? 0)}
+            showGridMetrics={!ksemActive}
             phases={[
-              { label: '1', voltageV: inv.ac_voltage_l1_v, currentA: inv.ac_current_l1_a },
-              { label: '2', voltageV: inv.ac_voltage_l2_v, currentA: inv.ac_current_l2_a },
-              { label: '3', voltageV: inv.ac_voltage_l3_v, currentA: inv.ac_current_l3_a },
+              { label: '1', voltageV: ksemActive ? live.ksem.l1.voltage_v : (inv.ac_voltage_l1_v ?? 0), currentA: inv.ac_current_l1_a },
+              { label: '2', voltageV: ksemActive ? live.ksem.l2.voltage_v : (inv.ac_voltage_l2_v ?? 0), currentA: inv.ac_current_l2_a },
+              { label: '3', voltageV: ksemActive ? live.ksem.l3.voltage_v : (inv.ac_voltage_l3_v ?? 0), currentA: inv.ac_current_l3_a },
             ]}
           />
         </div>
@@ -205,9 +209,19 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
             <h2 className="panel-title">{t.acMeasurementsTitle}</h2>
           </div>
           <div className="kv-list">
-            <div className="kv-item"><div className="kv-label">L1 {t.voltageCurrent}</div><div className="kv-val">{fmtNum(inv.ac_voltage_l1_v, 1, 'V')} / {fmtNum(inv.ac_current_l1_a, 2, 'A')}</div></div>
-            <div className="kv-item"><div className="kv-label">L2 {t.voltageCurrent}</div><div className="kv-val">{fmtNum(inv.ac_voltage_l2_v, 1, 'V')} / {fmtNum(inv.ac_current_l2_a, 2, 'A')}</div></div>
-            <div className="kv-item"><div className="kv-label">L3 {t.voltageCurrent}</div><div className="kv-val">{fmtNum(inv.ac_voltage_l3_v, 1, 'V')} / {fmtNum(inv.ac_current_l3_a, 2, 'A')}</div></div>
+            {ksemActive || inv.ac_voltage_l1_v === null ? (
+              <>
+                <div className="kv-item"><div className="kv-label">L1 {t.current}</div><div className="kv-val">{fmtNum(inv.ac_current_l1_a, 2, 'A')}</div></div>
+                <div className="kv-item"><div className="kv-label">L2 {t.current}</div><div className="kv-val">{fmtNum(inv.ac_current_l2_a, 2, 'A')}</div></div>
+                <div className="kv-item"><div className="kv-label">L3 {t.current}</div><div className="kv-val">{fmtNum(inv.ac_current_l3_a, 2, 'A')}</div></div>
+              </>
+            ) : (
+              <>
+                <div className="kv-item"><div className="kv-label">L1 {t.voltageCurrent}</div><div className="kv-val">{fmtNum(inv.ac_voltage_l1_v, 1, 'V')} / {fmtNum(inv.ac_current_l1_a, 2, 'A')}</div></div>
+                <div className="kv-item"><div className="kv-label">L2 {t.voltageCurrent}</div><div className="kv-val">{fmtNum(inv.ac_voltage_l2_v, 1, 'V')} / {fmtNum(inv.ac_current_l2_a, 2, 'A')}</div></div>
+                <div className="kv-item"><div className="kv-label">L3 {t.voltageCurrent}</div><div className="kv-val">{fmtNum(inv.ac_voltage_l3_v, 1, 'V')} / {fmtNum(inv.ac_current_l3_a, 2, 'A')}</div></div>
+              </>
+            )}
             <div className="kv-item"><div className="kv-label">{t.apparentPower}</div><div className="kv-val">{fmtNum(inv.ac_va, 0, 'VA')}</div></div>
             <div className="kv-item"><div className="kv-label">{t.reactivePower}</div><div className="kv-val">{fmtNum(inv.ac_var, 0, 'var')}</div></div>
             <div className="kv-item"><div className="kv-label">{t.totalEnergyAc}</div><div className="kv-val">{fmtKWh(inv.ac_energy_wh, 1)}</div></div>

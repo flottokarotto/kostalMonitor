@@ -489,11 +489,18 @@ package body Monitor.Database is
                Clear_Bindings (H.Stmt_Inv);
                Bind (H.Stmt_Inv, 1, S.Ts_Ms);
                Bind_Opt_Float (H.Stmt_Inv, 2, S.AC_Power_W);
-               Bind_Opt_Float (H.Stmt_Inv, 3, S.AC_Voltage_L1_V);
-               Bind_Opt_Float (H.Stmt_Inv, 4, S.AC_Voltage_L2_V);
-               Bind_Opt_Float (H.Stmt_Inv, 5, S.AC_Voltage_L3_V);
+               if S.Has_Grid_Metrics then
+                  Bind_Opt_Float (H.Stmt_Inv, 3, S.AC_Voltage_L1_V);
+                  Bind_Opt_Float (H.Stmt_Inv, 4, S.AC_Voltage_L2_V);
+                  Bind_Opt_Float (H.Stmt_Inv, 5, S.AC_Voltage_L3_V);
+                  Bind_Opt_Float (H.Stmt_Inv, 7, S.AC_Frequency_Hz);
+               else
+                  Bind_Null (H.Stmt_Inv, 3);
+                  Bind_Null (H.Stmt_Inv, 4);
+                  Bind_Null (H.Stmt_Inv, 5);
+                  Bind_Null (H.Stmt_Inv, 7);
+               end if;
                Bind_Opt_Float (H.Stmt_Inv, 6, S.AC_Current_A);
-               Bind_Opt_Float (H.Stmt_Inv, 7, S.AC_Frequency_Hz);
                Bind_Opt_Float (H.Stmt_Inv, 8, S.AC_VA);
                Bind_Opt_Float (H.Stmt_Inv, 9, S.AC_VAR);
                Bind_Opt_Float (H.Stmt_Inv, 10, S.AC_PF);

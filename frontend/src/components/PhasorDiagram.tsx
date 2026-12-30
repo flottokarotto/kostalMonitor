@@ -20,6 +20,7 @@ interface PhasorDiagramProps {
   reactiveVAR: number;
   powerFactor: number;
   frequencyHz: number;
+  showGridMetrics?: boolean;
   phases: [PhasorPhaseInput, PhasorPhaseInput, PhasorPhaseInput];
 }
 
@@ -68,6 +69,7 @@ export function PhasorDiagram({
   reactiveVAR,
   powerFactor,
   frequencyHz,
+  showGridMetrics = true,
   phases,
 }: PhasorDiagramProps) {
   const { t } = useI18n();
@@ -310,16 +312,20 @@ export function PhasorDiagram({
           <div className="phasor-row"><span>{t.apparentPower}:</span><strong>{fmtKVA(apparentVA)}</strong></div>
           <div className="phasor-row"><span>{t.realPower}:</span><strong>{fmtKW(realW)}</strong></div>
           <div className="phasor-row"><span>{t.reactivePower}:</span><strong>{fmtKVAR(reactiveVAR)}</strong></div>
-          <div className="phasor-row"><span>{t.powerFactor}:</span><strong>{fmtPowerFactor(powerFactor, realW, apparentVA, reactiveVAR, maxI, t.inductive, t.capacitive)}</strong></div>
-          <div className="phasor-row phasor-sep"><span>{t.frequency}:</span><strong>{frequencyHz.toFixed(2)} Hz</strong></div>
+          <div className={`phasor-row${showGridMetrics ? '' : ' phasor-sep'}`}><span>{t.powerFactor}:</span><strong>{fmtPowerFactor(powerFactor, realW, apparentVA, reactiveVAR, maxI, t.inductive, t.capacitive)}</strong></div>
+          {showGridMetrics && (
+            <>
+              <div className="phasor-row phasor-sep"><span>{t.frequency}:</span><strong>{frequencyHz.toFixed(2)} Hz</strong></div>
 
-          <div className="phasor-row"><span>{t.voltage} L1–L2:</span><strong>{v12.toFixed(0)} V</strong></div>
-          <div className="phasor-row"><span>{t.voltage} L2–L3:</span><strong>{v23.toFixed(0)} V</strong></div>
-          <div className="phasor-row phasor-sep"><span>{t.voltage} L3–L1:</span><strong>{v31.toFixed(0)} V</strong></div>
+              <div className="phasor-row"><span>{t.voltage} L1–L2:</span><strong>{v12.toFixed(0)} V</strong></div>
+              <div className="phasor-row"><span>{t.voltage} L2–L3:</span><strong>{v23.toFixed(0)} V</strong></div>
+              <div className="phasor-row phasor-sep"><span>{t.voltage} L3–L1:</span><strong>{v31.toFixed(0)} V</strong></div>
 
-          <div className="phasor-row"><span>{t.voltage} L1–N:</span><strong>{phases[0].voltageV.toFixed(1)} V</strong></div>
-          <div className="phasor-row"><span>{t.voltage} L2–N:</span><strong>{phases[1].voltageV.toFixed(1)} V</strong></div>
-          <div className="phasor-row phasor-sep"><span>{t.voltage} L3–N:</span><strong>{phases[2].voltageV.toFixed(1)} V</strong></div>
+              <div className="phasor-row"><span>{t.voltage} L1–N:</span><strong>{phases[0].voltageV.toFixed(1)} V</strong></div>
+              <div className="phasor-row"><span>{t.voltage} L2–N:</span><strong>{phases[1].voltageV.toFixed(1)} V</strong></div>
+              <div className="phasor-row phasor-sep"><span>{t.voltage} L3–N:</span><strong>{phases[2].voltageV.toFixed(1)} V</strong></div>
+            </>
+          )}
 
           <div className="phasor-row"><span>{t.current} L1:</span><strong>{phases[0].currentA.toFixed(2)} A</strong></div>
           <div className="phasor-row"><span>{t.current} L2:</span><strong>{phases[1].currentA.toFixed(2)} A</strong></div>

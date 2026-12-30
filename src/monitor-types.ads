@@ -55,8 +55,9 @@ package Monitor.Types is
       DC_Current_A    : Float := 0.0;
       Cabinet_Temp_C  : Float := 0.0;
       Heatsink_Temp_C : Float := 0.0;
-      Op_State        : Natural := 0;
-      Has_Storage     : Boolean := False;
+      Op_State         : Natural := 0;
+      Has_Grid_Metrics : Boolean := True;
+      Has_Storage      : Boolean := False;
       Bat_SOC_Pct     : Float := 0.0;
       Bat_Power_W     : Float := 0.0;   --  + charging, - discharging
       Bat_Voltage_V   : Float := 0.0;

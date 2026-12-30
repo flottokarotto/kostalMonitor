@@ -106,14 +106,21 @@ package body Monitor.Filter is
 
       --  PT1-filtered analog instantaneous quantities
       F.State.AC_Power_W      := Step (F.State.AC_Power_W, Raw.AC_Power_W, Alpha);
-      F.State.AC_Voltage_L1_V := Step (F.State.AC_Voltage_L1_V, Raw.AC_Voltage_L1_V, Alpha);
-      F.State.AC_Voltage_L2_V := Step (F.State.AC_Voltage_L2_V, Raw.AC_Voltage_L2_V, Alpha);
-      F.State.AC_Voltage_L3_V := Step (F.State.AC_Voltage_L3_V, Raw.AC_Voltage_L3_V, Alpha);
+      if Raw.Has_Grid_Metrics and then F.State.Has_Grid_Metrics then
+         F.State.AC_Voltage_L1_V := Step (F.State.AC_Voltage_L1_V, Raw.AC_Voltage_L1_V, Alpha);
+         F.State.AC_Voltage_L2_V := Step (F.State.AC_Voltage_L2_V, Raw.AC_Voltage_L2_V, Alpha);
+         F.State.AC_Voltage_L3_V := Step (F.State.AC_Voltage_L3_V, Raw.AC_Voltage_L3_V, Alpha);
+         F.State.AC_Frequency_Hz := Step (F.State.AC_Frequency_Hz, Raw.AC_Frequency_Hz, Alpha);
+      else
+         F.State.AC_Voltage_L1_V := Raw.AC_Voltage_L1_V;
+         F.State.AC_Voltage_L2_V := Raw.AC_Voltage_L2_V;
+         F.State.AC_Voltage_L3_V := Raw.AC_Voltage_L3_V;
+         F.State.AC_Frequency_Hz := Raw.AC_Frequency_Hz;
+      end if;
       F.State.AC_Current_A    := Step (F.State.AC_Current_A, Raw.AC_Current_A, Alpha);
       F.State.AC_Current_L1_A := Step (F.State.AC_Current_L1_A, Raw.AC_Current_L1_A, Alpha);
       F.State.AC_Current_L2_A := Step (F.State.AC_Current_L2_A, Raw.AC_Current_L2_A, Alpha);
       F.State.AC_Current_L3_A := Step (F.State.AC_Current_L3_A, Raw.AC_Current_L3_A, Alpha);
-      F.State.AC_Frequency_Hz := Step (F.State.AC_Frequency_Hz, Raw.AC_Frequency_Hz, Alpha);
       F.State.AC_VA           := Step (F.State.AC_VA, Raw.AC_VA, Alpha);
       F.State.AC_VAR          := Step (F.State.AC_VAR, Raw.AC_VAR, Alpha);
       F.State.AC_PF           := Step (F.State.AC_PF, Raw.AC_PF, Alpha);
@@ -163,10 +170,11 @@ package body Monitor.Filter is
       end loop;
 
       --  Raw pass-through fields (never PT1-filtered)
-      F.State.Ts_Ms        := Raw.Ts_Ms;
-      F.State.AC_Energy_Wh := Raw.AC_Energy_Wh;
-      F.State.Op_State     := Raw.Op_State;
-      F.State.Has_Storage  := Raw.Has_Storage;
+      F.State.Ts_Ms            := Raw.Ts_Ms;
+      F.State.AC_Energy_Wh     := Raw.AC_Energy_Wh;
+      F.State.Op_State         := Raw.Op_State;
+      F.State.Has_Grid_Metrics := Raw.Has_Grid_Metrics;
+      F.State.Has_Storage      := Raw.Has_Storage;
       F.State.Bat_Cycles   := Raw.Bat_Cycles;
       F.State.Bat_Status   := Raw.Bat_Status;
       F.State.Bat_Alarm    := Raw.Bat_Alarm;

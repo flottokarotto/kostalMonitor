@@ -1075,6 +1075,51 @@ procedure Test_Kostal_Monitor is
             end;
          end;
 
+         declare
+            No_Grid_I   : Inverter_Sample := Inv_S;
+            Filt_I      : Inverter_Sample;
+            PT1_Check   : Monitor.Filter.Inverter_PT1;
+            Snap_NG     : Live_Snapshot;
+            No_Grid_CSV : Unbounded_String;
+         begin
+            No_Grid_I.Ts_Ms            := Inv_S.Ts_Ms + 1000;
+            No_Grid_I.Has_Grid_Metrics := False;
+            No_Grid_I.AC_Voltage_L1_V  := 0.0;
+            No_Grid_I.AC_Voltage_L2_V  := 0.0;
+            No_Grid_I.AC_Voltage_L3_V  := 0.0;
+            No_Grid_I.AC_Frequency_Hz  := 0.0;
+
+            Monitor.Filter.Update (PT1_Check, Inv_S, 1000, 5000, Filt_I);
+            Monitor.Filter.Update (PT1_Check, No_Grid_I, 2000, 5000, Filt_I);
+            Assert (not Filt_I.Has_Grid_Metrics
+                    and then Filt_I.AC_Voltage_L1_V = 0.0
+                    and then Filt_I.AC_Frequency_Hz = 0.0,
+                    "PT1 preserves Has_Grid_Metrics=False without ramping");
+
+            Snap_NG.Inverter := Filt_I;
+            declare
+               NG_JSON : constant String :=
+                 To_String (Monitor.JSON.Live_Snapshot_JSON (Snap_NG));
+            begin
+               Assert (Contains (NG_JSON, """ac_voltage_l1_v"":null")
+                       and then Contains (NG_JSON, """ac_voltage_l2_v"":null")
+                       and then Contains (NG_JSON, """ac_voltage_l3_v"":null")
+                       and then Contains (NG_JSON, """ac_freq_hz"":null"),
+                       "Live JSON emits null inverter grid metrics when KSEM preferred");
+            end;
+
+            Monitor.Database.Open_Writer (W, Tmp_DB);
+            Monitor.Database.Flush_Batch (W, [1 => Filt_I], [1 .. 0 => <>]);
+            Monitor.Database.Close_Writer (W);
+
+            No_Grid_CSV := Monitor.Database.Export_CSV
+              (Tmp_DB, Monitor.Database.Table_Inverter,
+               Filt_I.Ts_Ms, Filt_I.Ts_Ms, Max_Rows => 10);
+            Assert (Contains (To_String (No_Grid_CSV), ",,,,")
+                    or else Contains (To_String (No_Grid_CSV), ",,,"),
+                    "SQLite stores NULL for inverter grid voltages/frequency when KSEM preferred");
+         end;
+
          Snap.Inverter  := Inv_S;
          Snap.KSEM      := K_S;
          Snap.Inv_Meta  := Inv_Info.Meta;

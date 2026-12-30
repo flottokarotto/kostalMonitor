@@ -59,14 +59,14 @@ export interface LiveSnapshot {
     valid: boolean;
     ts_ms: number;
     ac_power_w: number;
-    ac_voltage_l1_v: number;
-    ac_voltage_l2_v: number;
-    ac_voltage_l3_v: number;
+    ac_voltage_l1_v: number | null;
+    ac_voltage_l2_v: number | null;
+    ac_voltage_l3_v: number | null;
     ac_current_a: number;
     ac_current_l1_a: number;
     ac_current_l2_a: number;
     ac_current_l3_a: number;
-    ac_freq_hz: number;
+    ac_freq_hz: number | null;
     ac_va: number;
     ac_var: number;
     ac_pf: number;

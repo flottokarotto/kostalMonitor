@@ -202,14 +202,21 @@ package body Monitor.JSON is
       Set_Field (Inv_Obj, "valid", Inv.Valid);
       Set_Field (Inv_Obj, "ts_ms", Int_64 (Inv.Ts_Ms));
       Set_Safe_Float (Inv_Obj, "ac_power_w", Inv.AC_Power_W, 1);
-      Set_Safe_Float (Inv_Obj, "ac_voltage_l1_v", Inv.AC_Voltage_L1_V, 1);
-      Set_Safe_Float (Inv_Obj, "ac_voltage_l2_v", Inv.AC_Voltage_L2_V, 1);
-      Set_Safe_Float (Inv_Obj, "ac_voltage_l3_v", Inv.AC_Voltage_L3_V, 1);
+      if Inv.Has_Grid_Metrics then
+         Set_Safe_Float (Inv_Obj, "ac_voltage_l1_v", Inv.AC_Voltage_L1_V, 1);
+         Set_Safe_Float (Inv_Obj, "ac_voltage_l2_v", Inv.AC_Voltage_L2_V, 1);
+         Set_Safe_Float (Inv_Obj, "ac_voltage_l3_v", Inv.AC_Voltage_L3_V, 1);
+         Set_Safe_Float (Inv_Obj, "ac_freq_hz", Inv.AC_Frequency_Hz, 3);
+      else
+         Set_Field (Inv_Obj, "ac_voltage_l1_v", JSON_Null);
+         Set_Field (Inv_Obj, "ac_voltage_l2_v", JSON_Null);
+         Set_Field (Inv_Obj, "ac_voltage_l3_v", JSON_Null);
+         Set_Field (Inv_Obj, "ac_freq_hz", JSON_Null);
+      end if;
       Set_Safe_Float (Inv_Obj, "ac_current_a", Inv.AC_Current_A, 2);
       Set_Safe_Float (Inv_Obj, "ac_current_l1_a", Inv.AC_Current_L1_A, 2);
       Set_Safe_Float (Inv_Obj, "ac_current_l2_a", Inv.AC_Current_L2_A, 2);
       Set_Safe_Float (Inv_Obj, "ac_current_l3_a", Inv.AC_Current_L3_A, 2);
-      Set_Safe_Float (Inv_Obj, "ac_freq_hz", Inv.AC_Frequency_Hz, 3);
       Set_Safe_Float (Inv_Obj, "ac_va", Inv.AC_VA, 1);
       Set_Safe_Float (Inv_Obj, "ac_var", Inv.AC_VAR, 1);
       Set_Safe_Float (Inv_Obj, "ac_pf", Inv.AC_PF, 3);
@@ -365,7 +372,9 @@ package body Monitor.JSON is
          Set_Field (Hist, "grid_w", JSON_Null);
          Set_Field (Hist, "grid_min_w", JSON_Null);
          Set_Field (Hist, "grid_max_w", JSON_Null);
-         if Has_Inv and then Inv.Valid and then Inv.AC_Frequency_Hz > 0.0 then
+         if Has_Inv and then Inv.Valid
+           and then Inv.Has_Grid_Metrics and then Inv.AC_Frequency_Hz > 0.0
+         then
             Set_Safe_Float (Hist, "freq_hz", Inv.AC_Frequency_Hz, 3);
          else
             Set_Field (Hist, "freq_hz", JSON_Null);
