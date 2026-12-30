@@ -1,0 +1,246 @@
+--  Kostal_Monitor - High-resolution Kostal inverter & KSEM monitor
+--  Copyright (c) 2026 Florian Fischer
+--  SPDX-License-Identifier: MIT
+
+with Ada.Exceptions;
+with Ada.Real_Time;
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Ada.Text_IO;           use Ada.Text_IO;
+with Interfaces;            use Interfaces;
+
+with Monitor.Config;
+with Monitor.Database;
+with Monitor.Modbus_Kostal;
+with Monitor.Modbus_KSEM;
+with Monitor.Signals;
+with Monitor.Simulator;
+with Monitor.State;
+with Monitor.Time;
+with Monitor.Types;
+with Monitor.Web_Server;
+
+procedure Kostal_Monitor is
+
+   Cfg : Monitor.Config.App_Config;
+
+   task type DB_Writer_Task (Flush_Ms : Positive; Retention_Days : Natural) is
+      entry Start;
+      entry Stop;
+   end DB_Writer_Task;
+
+   task body DB_Writer_Task is
+      use Ada.Real_Time;
+      DB_Path    : constant String := To_String (Cfg.DB_Path);
+      Writer     : Monitor.Database.Writer_Handle;
+      Inv_Buf    : Monitor.Types.Inverter_Sample_Array (1 .. Monitor.State.Queue_Capacity);
+      KSEM_Buf   : Monitor.Types.KSEM_Sample_Array (1 .. Monitor.State.Queue_Capacity);
+      Inv_Cnt    : Natural;
+      KSEM_Cnt   : Natural;
+      Inv_Meta   : Monitor.Types.Device_Metadata;
+      KSEM_Meta  : Monitor.Types.Device_Metadata;
+      Inv_Dirty  : Boolean;
+      KSEM_Dirty : Boolean;
+      Next_Flush : Ada.Real_Time.Time;
+      Last_Prune : Integer_64 := Monitor.Time.Monotonic_Ms;
+      Stopped    : Boolean := False;
+
+      procedure Do_Flush is
+      begin
+         Monitor.State.Live_State.Pop_Dirty_Meta
+           (Inv_Meta, Inv_Dirty, KSEM_Meta, KSEM_Dirty);
+         if Inv_Dirty then
+            Monitor.Database.Upsert_Device (Writer, Inv_Meta);
+         end if;
+         if KSEM_Dirty then
+            Monitor.Database.Upsert_Device (Writer, KSEM_Meta);
+         end if;
+
+         Monitor.State.Live_State.Drain_Inverter (Inv_Buf, Inv_Cnt);
+         Monitor.State.Live_State.Drain_KSEM (KSEM_Buf, KSEM_Cnt);
+         if Inv_Cnt > 0 or else KSEM_Cnt > 0 then
+            Monitor.Database.Flush_Batch
+              (Writer, Inv_Buf (1 .. Inv_Cnt), KSEM_Buf (1 .. KSEM_Cnt));
+         end if;
+      exception
+         when E : others =>
+            Put_Line (Standard_Error,
+                      "[db-writer] flush error: " & Ada.Exceptions.Exception_Message (E));
+      end Do_Flush;
+   begin
+      accept Start;
+      Monitor.Database.Open_Writer (Writer, DB_Path);
+      Next_Flush := Clock + Milliseconds (Flush_Ms);
+
+      while not Stopped loop
+         select
+            accept Stop do
+               Stopped := True;
+            end Stop;
+         or
+            delay until Next_Flush;
+         end select;
+
+         Do_Flush;
+
+         if Retention_Days > 0 then
+            declare
+               Now_M : constant Integer_64 := Monitor.Time.Monotonic_Ms;
+            begin
+               if Now_M - Last_Prune >= 3_600_000 then
+                  Last_Prune := Now_M;
+                  Monitor.Database.Prune_Old_Data
+                    (Writer,
+                     Monitor.Time.Now_Ms - Integer_64 (Retention_Days) * 86_400_000);
+               end if;
+            end;
+         end if;
+
+         Next_Flush := Next_Flush + Milliseconds (Flush_Ms);
+         if Next_Flush < Clock then
+            Next_Flush := Clock + Milliseconds (Flush_Ms);
+         end if;
+      end loop;
+
+      --  Final flush on exit
+      Do_Flush;
+      Monitor.Database.Close_Writer (Writer);
+   exception
+      when E : others =>
+         Put_Line (Standard_Error,
+                   "[db-writer] fatal: " & Ada.Exceptions.Exception_Message (E));
+         Monitor.Database.Close_Writer (Writer);
+   end DB_Writer_Task;
+
+   type String_Access is access constant String;
+   type Inv_Poller_Access is access Monitor.Modbus_Kostal.Poller_Task;
+   type KSEM_Poller_Access is access Monitor.Modbus_KSEM.Poller_Task;
+
+   Inv_Host_Ptr  : String_Access;
+   KSEM_Host_Ptr : String_Access;
+   Inv_Poller    : Inv_Poller_Access := null;
+   KSEM_Poller   : KSEM_Poller_Access := null;
+
+begin
+   begin
+      Cfg := Monitor.Config.Load;
+   exception
+      when E : Monitor.Config.Config_Error =>
+         Put_Line (Standard_Error, "Config error: " & Ada.Exceptions.Exception_Message (E));
+         Monitor.Config.Print_Usage;
+         return;
+   end;
+
+   if Cfg.Show_Help then
+      Monitor.Config.Print_Usage;
+      return;
+   end if;
+
+   if Cfg.Show_Version then
+      Put_Line ("kostal_monitor " & Monitor.Config.Version_String);
+      return;
+   end if;
+
+   declare
+      Inv_Enabled  : constant Boolean := Length (Cfg.Inverter_Host) > 0;
+      KSEM_Enabled : constant Boolean := Length (Cfg.KSEM_Host) > 0;
+   begin
+      Put_Line ("=== kostal_monitor " & Monitor.Config.Version_String & " ===");
+      Put_Line ("Database:  " & To_String (Cfg.DB_Path));
+      Put_Line ("Web root:  " & To_String (Cfg.Web_Root));
+      Put_Line ("HTTP:      http://" & To_String (Cfg.HTTP_Host) & ":" & Cfg.HTTP_Port'Image);
+
+      if Cfg.Simulate then
+         Put_Line ("Mode:      SIMULATION (SunSpec Modbus TCP on 127.0.0.1:11502 & 10502)");
+         Monitor.Simulator.Start
+           (Inv_Port  => Monitor.Config.Sim_Inverter_Port,
+            Inv_Unit  => Monitor.Config.Sim_Inverter_Unit,
+            KSEM_Port => Monitor.Config.Sim_KSEM_Port,
+            KSEM_Unit => Monitor.Config.Sim_KSEM_Unit);
+         delay 0.15;
+      end if;
+
+      if Inv_Enabled then
+         Put_Line ("Inverter:  " & To_String (Cfg.Inverter_Host)
+                   & ":" & Cfg.Inverter_Port'Image
+                   & " (unit" & Cfg.Inverter_Unit'Image
+                   & "," & Cfg.Inverter_Interval_Ms'Image & " ms)");
+      else
+         Put_Line ("Inverter:  disabled");
+      end if;
+
+      if KSEM_Enabled then
+         Put_Line ("KSEM:      " & To_String (Cfg.KSEM_Host)
+                   & ":" & Cfg.KSEM_Port'Image
+                   & " (unit" & Cfg.KSEM_Unit'Image
+                   & "," & Cfg.KSEM_Interval_Ms'Image & " ms)");
+      else
+         Put_Line ("KSEM:      disabled");
+      end if;
+
+      Monitor.Database.Initialize_Schema (To_String (Cfg.DB_Path));
+
+      Monitor.State.Live_State.Initialize
+        (Start_Ms     => Monitor.Time.Now_Ms,
+         Simulate     => Cfg.Simulate,
+         Inv_Enabled  => Inv_Enabled,
+         KSEM_Enabled => KSEM_Enabled);
+
+      declare
+         Writer_Task : DB_Writer_Task (Cfg.Flush_Interval_Ms, Cfg.Retention_Days);
+      begin
+         Writer_Task.Start;
+
+         if Inv_Enabled then
+            Inv_Host_Ptr := new String'(To_String (Cfg.Inverter_Host));
+            Inv_Poller := new Monitor.Modbus_Kostal.Poller_Task
+              (Host_Access => Inv_Host_Ptr,
+               Port        => Cfg.Inverter_Port,
+               Unit_Id     => Cfg.Inverter_Unit,
+               Interval_Ms => Cfg.Inverter_Interval_Ms);
+            Inv_Poller.Start;
+         end if;
+
+         if KSEM_Enabled then
+            KSEM_Host_Ptr := new String'(To_String (Cfg.KSEM_Host));
+            KSEM_Poller := new Monitor.Modbus_KSEM.Poller_Task
+              (Host_Access => KSEM_Host_Ptr,
+               Port        => Cfg.KSEM_Port,
+               Unit_Id     => Cfg.KSEM_Unit,
+               Interval_Ms => Cfg.KSEM_Interval_Ms);
+            KSEM_Poller.Start;
+         end if;
+
+         Monitor.Web_Server.Start (Cfg);
+         Monitor.Signals.Install;
+         Put_Line ("Running. Press Ctrl+C to stop.");
+
+         while not Monitor.State.Live_State.Is_Shutdown
+           and then not Monitor.Signals.Shutdown_Requested
+         loop
+            delay 0.25;
+         end loop;
+         Monitor.State.Live_State.Request_Shutdown;
+
+         Put_Line ("Shutting down...");
+         Monitor.Web_Server.Stop;
+
+         if Cfg.Simulate then
+            Monitor.Simulator.Stop;
+         end if;
+
+         --  Give pollers a brief window to notice shutdown
+         delay 0.4;
+         Writer_Task.Stop;
+      end;
+   end;
+
+   Put_Line ("Shutdown complete.");
+exception
+   when E : others =>
+      Put_Line (Standard_Error, "Fatal error: " & Ada.Exceptions.Exception_Information (E));
+      Monitor.State.Live_State.Request_Shutdown;
+      Monitor.Web_Server.Stop;
+      if Cfg.Simulate then
+         Monitor.Simulator.Stop;
+      end if;
+end Kostal_Monitor;
