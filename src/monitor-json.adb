@@ -5,6 +5,7 @@
 package body Monitor.JSON is
 
    use Ada_JSON;
+   use type Interfaces.Integer_64;
    use type Interfaces.Unsigned_64;
 
    function Round_To (Val : Long_Float; Decimals : Natural) return Long_Float is
@@ -162,7 +163,7 @@ package body Monitor.JSON is
    -- Live_Snapshot_JSON --
    ------------------------
 
-   function Live_Snapshot_JSON (Snap : Live_Snapshot) return Unbounded_String is
+   function Live_Snapshot_Object (Snap : Live_Snapshot) return JSON_Value is
       Root     : constant JSON_Value := Create_Object;
       Derived  : constant JSON_Value := Create_Object;
       Inv_Obj  : constant JSON_Value := Create_Object;
@@ -276,8 +277,183 @@ package body Monitor.JSON is
       Set_U64 (St_Obj, "dropped_ksem", Snap.Dropped_KSEM);
       Set_Field (Root, "stats", St_Obj);
 
-      return Write (Root, Compact => True);
+      return Root;
+   end Live_Snapshot_Object;
+
+   ------------------------
+   -- Live_Snapshot_JSON --
+   ------------------------
+
+   function Live_Snapshot_JSON (Snap : Live_Snapshot) return Unbounded_String is
+   begin
+      return Write (Live_Snapshot_Object (Snap), Compact => True);
    end Live_Snapshot_JSON;
+
+   ------------------
+   -- WS_Live_JSON --
+   ------------------
+
+   function WS_Live_JSON (Snap : Live_Snapshot) return Unbounded_String is
+      Msg : constant JSON_Value := Create_Object;
+   begin
+      Set_Field (Msg, "type", "live");
+      Set_Field (Msg, "data", Live_Snapshot_Object (Snap));
+      return Write (Msg, Compact => True);
+   end WS_Live_JSON;
+
+   --------------------
+   -- WS_Sample_JSON --
+   --------------------
+
+   function WS_Sample_JSON
+     (Has_Inv  : Boolean;
+      Inv      : Inverter_Sample;
+      Has_KSEM : Boolean;
+      KSEM     : KSEM_Sample;
+      Derived  : Derived_Metrics) return Unbounded_String
+   is
+      Msg    : constant JSON_Value := Create_Object;
+      Hist   : constant JSON_Value := Create_Object;
+      Ts_Ms  : Int_64 := 0;
+   begin
+      if Has_KSEM and then KSEM.Valid then
+         Ts_Ms := Int_64 (KSEM.Ts_Ms);
+      elsif Has_Inv and then Inv.Valid then
+         Ts_Ms := Int_64 (Inv.Ts_Ms);
+      end if;
+
+      Set_Field (Msg, "type", "sample");
+      Set_Field (Msg, "ts_ms", Ts_Ms);
+
+      --  HistoryPoint matching frontend/src/api.ts
+      Set_Field (Hist, "ts_ms", Ts_Ms);
+      if Has_Inv and then Inv.Valid then
+         Set_Safe_Float (Hist, "pv_w", Inv.DC_Power_W, 1);
+         Set_Safe_Float (Hist, "ac_w", Inv.AC_Power_W, 1);
+         Set_Safe_Float (Hist, "pv_min_w", Inv.DC_Power_W, 1);
+         Set_Safe_Float (Hist, "pv_max_w", Inv.DC_Power_W, 1);
+         if Inv.Has_Storage then
+            Set_Safe_Float (Hist, "bat_w", Inv.Bat_Power_W, 1);
+            Set_Safe_Float (Hist, "bat_soc", Inv.Bat_SOC_Pct, 1);
+         else
+            Set_Field (Hist, "bat_w", JSON_Null);
+            Set_Field (Hist, "bat_soc", JSON_Null);
+         end if;
+         Set_Safe_Float (Hist, "temp_c", Inv.Cabinet_Temp_C, 1);
+      else
+         Set_Field (Hist, "pv_w", JSON_Null);
+         Set_Field (Hist, "ac_w", JSON_Null);
+         Set_Field (Hist, "pv_min_w", JSON_Null);
+         Set_Field (Hist, "pv_max_w", JSON_Null);
+         Set_Field (Hist, "bat_w", JSON_Null);
+         Set_Field (Hist, "bat_soc", JSON_Null);
+         Set_Field (Hist, "temp_c", JSON_Null);
+      end if;
+
+      if Has_KSEM and then KSEM.Valid then
+         Set_Safe_Float (Hist, "grid_w", KSEM.Total_Power_W, 1);
+         Set_Safe_Float (Hist, "grid_min_w", KSEM.Total_Power_W, 1);
+         Set_Safe_Float (Hist, "grid_max_w", KSEM.Total_Power_W, 1);
+         Set_Safe_Float (Hist, "freq_hz", KSEM.Frequency_Hz, 3);
+      else
+         Set_Field (Hist, "grid_w", JSON_Null);
+         Set_Field (Hist, "grid_min_w", JSON_Null);
+         Set_Field (Hist, "grid_max_w", JSON_Null);
+         if Has_Inv and then Inv.Valid and then Inv.AC_Frequency_Hz > 0.0 then
+            Set_Safe_Float (Hist, "freq_hz", Inv.AC_Frequency_Hz, 3);
+         else
+            Set_Field (Hist, "freq_hz", JSON_Null);
+         end if;
+      end if;
+      Set_Safe_Float (Hist, "home_w", Derived.Home_Consumption_W, 1);
+      Set_Field (Msg, "history_point", Hist);
+
+      --  KsemPhasePoint
+      if Has_KSEM and then KSEM.Valid then
+         declare
+            Ph : constant JSON_Value := Create_Object;
+         begin
+            Set_Field (Ph, "ts_ms", Int_64 (KSEM.Ts_Ms));
+            Set_Safe_Float (Ph, "total_w", KSEM.Total_Power_W, 1);
+            Set_Safe_Float (Ph, "l1_w", KSEM.L1.Power_W, 1);
+            Set_Safe_Float (Ph, "l2_w", KSEM.L2.Power_W, 1);
+            Set_Safe_Float (Ph, "l3_w", KSEM.L3.Power_W, 1);
+            Set_Safe_Float (Ph, "l1_v", KSEM.L1.Voltage_V, 1);
+            Set_Safe_Float (Ph, "l2_v", KSEM.L2.Voltage_V, 1);
+            Set_Safe_Float (Ph, "l3_v", KSEM.L3.Voltage_V, 1);
+            Set_Safe_Float (Ph, "l1_a", KSEM.L1.Current_A, 2);
+            Set_Safe_Float (Ph, "l2_a", KSEM.L2.Current_A, 2);
+            Set_Safe_Float (Ph, "l3_a", KSEM.L3.Current_A, 2);
+            Set_Safe_Float (Ph, "freq_hz", KSEM.Frequency_Hz, 3);
+            Set_Safe_Float (Ph, "va", KSEM.Total_VA, 1);
+            Set_Safe_Float (Ph, "var", KSEM.Total_VAR, 1);
+            Set_Safe_Float (Ph, "pf", KSEM.Total_PF, 3);
+            Set_Field (Msg, "ksem_phase", Ph);
+         end;
+      else
+         Set_Field (Msg, "ksem_phase", JSON_Null);
+      end if;
+
+      --  MPPT string updates
+      if Has_Inv and then Inv.Valid and then Inv.MPPT_Count > 0 then
+         declare
+            M_Obj : constant JSON_Value := Create_Object;
+            S_Arr : JSON_Array := Empty_Array;
+         begin
+            Set_Field (M_Obj, "ts_ms", Int_64 (Inv.Ts_Ms));
+            for I in 1 .. Natural'Min (Inv.MPPT_Count, Max_MPPT_Strings) loop
+               if Inv.MPPT_Strings (I).Valid then
+                  declare
+                     S_Obj : constant JSON_Value := Create_Object;
+                  begin
+                     Set_Field (S_Obj, "id", Integer (Inv.MPPT_Strings (I).String_ID));
+                     Set_Safe_Float (S_Obj, "voltage_v", Inv.MPPT_Strings (I).Voltage_V, 1);
+                     Set_Safe_Float (S_Obj, "current_a", Inv.MPPT_Strings (I).Current_A, 2);
+                     Set_Safe_Float (S_Obj, "power_w", Inv.MPPT_Strings (I).Power_W, 1);
+                     Append (S_Arr, S_Obj);
+                  end;
+               end if;
+            end loop;
+            Set_Field (M_Obj, "strings", S_Arr);
+            Set_Field (Msg, "mppt", M_Obj);
+         end;
+      else
+         Set_Field (Msg, "mppt", JSON_Null);
+      end if;
+
+      return Write (Msg, Compact => True);
+   end WS_Sample_JSON;
+
+   -------------------
+   -- WS_Event_JSON --
+   -------------------
+
+   function WS_Event_JSON (Ev : Event_Record) return Unbounded_String is
+      Msg  : constant JSON_Value := Create_Object;
+      Data : constant JSON_Value := Create_Object;
+   begin
+      Set_Field (Msg, "type", "event");
+      Set_Field (Data, "event_uid", Ev.Event_UID);
+      Set_Field (Data, "start_ts_ms", Int_64 (Ev.Start_Ts_Ms));
+      if Ev.End_Ts_Ms > 0 then
+         Set_Field (Data, "end_ts_ms", Int_64 (Ev.End_Ts_Ms));
+      else
+         Set_Field (Data, "end_ts_ms", JSON_Null);
+      end if;
+      Set_Field (Data, "duration_ms", Int_64 (Ev.Duration_Ms));
+      Set_Field (Data, "source", Ev.Source);
+      Set_Field (Data, "event_type", Ev.Event_Type);
+      Set_Field (Data, "channel", Ev.Channel);
+      Set_Field (Data, "severity", Ev.Severity);
+      Set_Safe_Float (Data, "threshold", Ev.Threshold, 3);
+      Set_Safe_Float (Data, "trigger_value", Ev.Trigger_Value, 3);
+      Set_Safe_Float (Data, "peak_value", Ev.Peak_Value, 3);
+      Set_Field (Data, "unit", Ev.Unit);
+      Set_Field (Data, "active", Ev.Active);
+      Set_Field (Data, "has_trace", Length (Ev.Trace_JSON) > 2);
+      Set_Field (Msg, "data", Data);
+      return Write (Msg, Compact => True);
+   end WS_Event_JSON;
 
    ------------------------
    -- System_Status_JSON --

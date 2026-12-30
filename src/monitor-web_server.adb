@@ -22,6 +22,7 @@ with Monitor.JSON;
 with Monitor.State;
 with Monitor.Time;
 with Monitor.Types;
+with Monitor.WS;
 
 package body Monitor.Web_Server is
 
@@ -382,6 +383,8 @@ package body Monitor.Web_Server is
       AWS.Config.Set.Max_Connection (AWS_Cfg, 16);
       AWS.Config.Set.Reuse_Address (AWS_Cfg, True);
 
+      Monitor.WS.Start_Broadcaster;
+
       AWS.Server.Start
         (Web_Server => Server,
          Callback   => Handle_Request'Access,
@@ -397,6 +400,7 @@ package body Monitor.Web_Server is
    begin
       if Running then
          Running := False;
+         Monitor.WS.Stop_Broadcaster;
          AWS.Server.Shutdown (Server);
       end if;
    end Stop;

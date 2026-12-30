@@ -34,6 +34,18 @@ package Monitor.JSON is
 
    function Live_Snapshot_JSON (Snap : Live_Snapshot) return Unbounded_String;
 
+   --  WebSocket push message builders
+   function WS_Live_JSON (Snap : Live_Snapshot) return Unbounded_String;
+
+   function WS_Sample_JSON
+     (Has_Inv  : Boolean;
+      Inv      : Inverter_Sample;
+      Has_KSEM : Boolean;
+      KSEM     : KSEM_Sample;
+      Derived  : Derived_Metrics) return Unbounded_String;
+
+   function WS_Event_JSON (Ev : Event_Record) return Unbounded_String;
+
    function System_Status_JSON
      (Snap           : Live_Snapshot;
       DB             : DB_Stats;

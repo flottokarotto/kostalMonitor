@@ -1,0 +1,209 @@
+--  Monitor.WS - RFC-6455 WebSocket push implementation using AWS
+--  Copyright (c) 2026 Florian Fischer
+--  SPDX-License-Identifier: MIT
+
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with AWS.Net.WebSocket.Registry;
+with AWS.Net.WebSocket.Registry.Control;
+with Interfaces;
+
+with Monitor.JSON;
+with Monitor.State;
+with Monitor.Types;
+
+package body Monitor.WS is
+
+   protected Client_Counter is
+      procedure Increment;
+      procedure Decrement;
+      function Count return Natural;
+   private
+      N : Natural := 0;
+   end Client_Counter;
+
+   protected body Client_Counter is
+      procedure Increment is
+      begin
+         N := N + 1;
+      end Increment;
+
+      procedure Decrement is
+      begin
+         if N > 0 then
+            N := N - 1;
+         end if;
+      end Decrement;
+
+      function Count return Natural is (N);
+   end Client_Counter;
+
+   task type Broadcaster_Task is
+      entry Start;
+      entry Stop;
+   end Broadcaster_Task;
+
+   type Broadcaster_Access is access Broadcaster_Task;
+
+   Worker     : Broadcaster_Access := null;
+   WS_Target  : constant AWS.Net.WebSocket.Registry.Recipient :=
+     AWS.Net.WebSocket.Registry.Create (URI => "/ws");
+
+   ------------
+   -- Create --
+   ------------
+
+   function Create
+     (Socket  : AWS.Net.Socket_Access;
+      Request : AWS.Status.Data) return AWS.Net.WebSocket.Object'Class
+   is
+   begin
+      return Monitor_Socket'
+        (AWS.Net.WebSocket.Object (AWS.Net.WebSocket.Create (Socket, Request))
+         with null record);
+   end Create;
+
+   -------------
+   -- On_Open --
+   -------------
+
+   overriding procedure On_Open
+     (Socket  : in out Monitor_Socket;
+      Message : String)
+   is
+      pragma Unreferenced (Message);
+   begin
+      Client_Counter.Increment;
+      AWS.Net.WebSocket.Send
+        (AWS.Net.WebSocket.Object (Socket),
+         Monitor.JSON.WS_Live_JSON (Monitor.State.Live_State.Get_Snapshot));
+   exception
+      when others =>
+         null;
+   end On_Open;
+
+   --------------
+   -- On_Close --
+   --------------
+
+   overriding procedure On_Close
+     (Socket  : in out Monitor_Socket;
+      Message : String)
+   is
+      pragma Unreferenced (Socket, Message);
+   begin
+      Client_Counter.Decrement;
+   end On_Close;
+
+   ----------------------
+   -- Broadcaster_Task --
+   ----------------------
+
+   task body Broadcaster_Task is
+      Last_Live_Seq : Interfaces.Unsigned_64 := 0;
+      Last_Inv_Seq  : Interfaces.Unsigned_64 := 0;
+      Last_KSEM_Seq : Interfaces.Unsigned_64 := 0;
+      Stopped       : Boolean := False;
+
+      Live_Changed    : Boolean;
+      Snap            : Monitor.Types.Live_Snapshot;
+      Has_Inv_Sample  : Boolean;
+      Inv_S           : Monitor.Types.Inverter_Sample;
+      Has_KSEM_Sample : Boolean;
+      KSEM_S          : Monitor.Types.KSEM_Sample;
+      Events          : Monitor.Types.Event_Record_Array
+                          (1 .. Monitor.State.WS_Event_Queue_Capacity);
+      Ev_Count        : Natural;
+
+      procedure Broadcast (Msg : Unbounded_String) is
+      begin
+         AWS.Net.WebSocket.Registry.Send
+           (To           => WS_Target,
+            Message      => Msg,
+            Asynchronous => True);
+      exception
+         when others =>
+            null;
+      end Broadcast;
+   begin
+      accept Start;
+
+      while not Stopped loop
+         select
+            accept Stop do
+               Stopped := True;
+            end Stop;
+         or
+            delay 0.25;
+         end select;
+
+         exit when Stopped;
+
+         Monitor.State.Live_State.Poll_WS_Updates
+           (Last_Live_Seq   => Last_Live_Seq,
+            Last_Inv_Seq    => Last_Inv_Seq,
+            Last_KSEM_Seq   => Last_KSEM_Seq,
+            Live_Changed    => Live_Changed,
+            Snap            => Snap,
+            Has_Inv_Sample  => Has_Inv_Sample,
+            Inv_S           => Inv_S,
+            Has_KSEM_Sample => Has_KSEM_Sample,
+            KSEM_S          => KSEM_S,
+            Events          => Events,
+            Ev_Count        => Ev_Count);
+
+         if Client_Counter.Count > 0 then
+            if Live_Changed then
+               Broadcast (Monitor.JSON.WS_Live_JSON (Snap));
+            end if;
+
+            if Has_Inv_Sample or else Has_KSEM_Sample then
+               declare
+                  Eff_Inv  : constant Monitor.Types.Inverter_Sample :=
+                    (if Has_Inv_Sample then Inv_S else Snap.Inverter);
+                  Eff_KSEM : constant Monitor.Types.KSEM_Sample :=
+                    (if Has_KSEM_Sample then KSEM_S else Snap.KSEM);
+                  Der      : constant Monitor.Types.Derived_Metrics :=
+                    Monitor.Types.Compute_Derived (Eff_Inv, Eff_KSEM);
+               begin
+                  Broadcast
+                    (Monitor.JSON.WS_Sample_JSON
+                       (Has_Inv  => Has_Inv_Sample,
+                        Inv      => Inv_S,
+                        Has_KSEM => Has_KSEM_Sample,
+                        KSEM     => KSEM_S,
+                        Derived  => Der));
+               end;
+            end if;
+
+            for I in 1 .. Ev_Count loop
+               Broadcast (Monitor.JSON.WS_Event_JSON (Events (I)));
+            end loop;
+         end if;
+      end loop;
+   end Broadcaster_Task;
+
+   -----------------------
+   -- Start_Broadcaster --
+   -----------------------
+
+   procedure Start_Broadcaster is
+   begin
+      AWS.Net.WebSocket.Registry.Control.Start;
+      AWS.Net.WebSocket.Registry.Register ("/ws", Create'Access);
+      Worker := new Broadcaster_Task;
+      Worker.Start;
+   end Start_Broadcaster;
+
+   ----------------------
+   -- Stop_Broadcaster --
+   ----------------------
+
+   procedure Stop_Broadcaster is
+   begin
+      if Worker /= null then
+         Worker.Stop;
+         Worker := null;
+      end if;
+   end Stop_Broadcaster;
+
+end Monitor.WS;

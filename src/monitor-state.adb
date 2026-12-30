@@ -72,7 +72,10 @@ package body Monitor.State is
       procedure Push_Inverter (Sample : Inverter_Sample; Persist : Boolean := True) is
       begin
          Latest_Inv := Sample;
+         Live_Seq   := Live_Seq + 1;
          if Persist then
+            Last_Persisted_Inv := Sample;
+            Persisted_Inv_Seq  := Persisted_Inv_Seq + 1;
             if Inv_Count = Queue_Capacity then
                Inv_Tail    := Inv_Tail + 1;
                Inv_Count   := Inv_Count - 1;
@@ -91,7 +94,10 @@ package body Monitor.State is
       procedure Push_KSEM (Sample : KSEM_Sample; Persist : Boolean := True) is
       begin
          Latest_KSEM := Sample;
+         Live_Seq    := Live_Seq + 1;
          if Persist then
+            Last_Persisted_KSEM := Sample;
+            Persisted_KSEM_Seq  := Persisted_KSEM_Seq + 1;
             if KSEM_Count = Queue_Capacity then
                KSEM_Tail    := KSEM_Tail + 1;
                KSEM_Count   := KSEM_Count - 1;
@@ -116,6 +122,14 @@ package body Monitor.State is
          Ev_Buf (Ev_Head) := Ev;
          Ev_Head          := Ev_Head + 1;
          Ev_Count         := Ev_Count + 1;
+
+         if WS_Ev_Count = WS_Event_Queue_Capacity then
+            WS_Ev_Tail  := WS_Ev_Tail + 1;
+            WS_Ev_Count := WS_Ev_Count - 1;
+         end if;
+         WS_Ev_Buf (WS_Ev_Head) := Ev;
+         WS_Ev_Head             := WS_Ev_Head + 1;
+         WS_Ev_Count            := WS_Ev_Count + 1;
       end Push_Event;
 
       ----------------------------
@@ -225,6 +239,69 @@ package body Monitor.State is
          Snap.Derived       := Compute_Derived (Latest_Inv, Latest_KSEM);
          return Snap;
       end Get_Snapshot;
+
+      ---------------------
+      -- Poll_WS_Updates --
+      ---------------------
+
+      procedure Poll_WS_Updates
+        (Last_Live_Seq   : in out Interfaces.Unsigned_64;
+         Last_Inv_Seq    : in out Interfaces.Unsigned_64;
+         Last_KSEM_Seq   : in out Interfaces.Unsigned_64;
+         Live_Changed    : out Boolean;
+         Snap            : out Live_Snapshot;
+         Has_Inv_Sample  : out Boolean;
+         Inv_S           : out Inverter_Sample;
+         Has_KSEM_Sample : out Boolean;
+         KSEM_S          : out KSEM_Sample;
+         Events          : out Event_Record_Array;
+         Ev_Count        : out Natural)
+      is
+         N : constant Natural := Natural'Min (WS_Ev_Count, Events'Length);
+      begin
+         if Live_Seq /= Last_Live_Seq then
+            Last_Live_Seq      := Live_Seq;
+            Live_Changed       := True;
+            Snap.Now_Ms        := Monitor.Time.Now_Ms;
+            Snap.Start_Time_Ms := Start_Time_Ms;
+            Snap.Simulate      := Sim_Mode;
+            Snap.Inverter      := Latest_Inv;
+            Snap.KSEM          := Latest_KSEM;
+            Snap.Inv_Meta      := Inv_Meta_Data;
+            Snap.KSEM_Meta     := KSEM_Meta_Data;
+            Snap.Inv_Stats     := Inv_Stats_Data;
+            Snap.KSEM_Stats    := KSEM_Stats_Data;
+            Snap.Dropped_Inv   := Inv_Dropped;
+            Snap.Dropped_KSEM  := KSEM_Dropped;
+            Snap.Active_Events := Active_Inv_Events + Active_KSEM_Events;
+            Snap.Derived       := Compute_Derived (Latest_Inv, Latest_KSEM);
+         else
+            Live_Changed := False;
+         end if;
+
+         if Persisted_Inv_Seq /= Last_Inv_Seq then
+            Last_Inv_Seq   := Persisted_Inv_Seq;
+            Has_Inv_Sample := True;
+            Inv_S          := Last_Persisted_Inv;
+         else
+            Has_Inv_Sample := False;
+         end if;
+
+         if Persisted_KSEM_Seq /= Last_KSEM_Seq then
+            Last_KSEM_Seq   := Persisted_KSEM_Seq;
+            Has_KSEM_Sample := True;
+            KSEM_S          := Last_Persisted_KSEM;
+         else
+            Has_KSEM_Sample := False;
+         end if;
+
+         Ev_Count := N;
+         for I in 0 .. N - 1 loop
+            Events (Events'First + I) := WS_Ev_Buf (WS_Ev_Tail);
+            WS_Ev_Tail                := WS_Ev_Tail + 1;
+         end loop;
+         WS_Ev_Count := WS_Ev_Count - N;
+      end Poll_WS_Updates;
 
       ----------------------
       -- Request_Shutdown --

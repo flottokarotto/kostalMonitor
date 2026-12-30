@@ -926,12 +926,45 @@ procedure Test_Kostal_Monitor is
          declare
             Live_Res : constant Ada_JSON.Read_Result :=
               Ada_JSON.Read (Monitor.JSON.Live_Snapshot_JSON (Snap));
+            WS_Live  : constant Ada_JSON.Read_Result :=
+              Ada_JSON.Read (Monitor.JSON.WS_Live_JSON (Snap));
+            WS_Smpl  : constant Ada_JSON.Read_Result :=
+              Ada_JSON.Read (Monitor.JSON.WS_Sample_JSON (True, Inv_S, True, K_S, D));
+            Demo_Ev  : constant Event_Record :=
+              (Event_UID     => To_Unbounded_String ("ksem-1-1"),
+               Start_Ts_Ms   => 1_700_000_000_000,
+               Source        => To_Unbounded_String ("ksem"),
+               Event_Type    => To_Unbounded_String ("over_voltage"),
+               Channel       => To_Unbounded_String ("L1"),
+               Severity      => To_Unbounded_String ("warning"),
+               Threshold     => 253.0,
+               Trigger_Value => 255.1,
+               Peak_Value    => 256.2,
+               Unit          => To_Unbounded_String ("V"),
+               Active        => True,
+               others        => <>);
+            WS_Ev    : constant Ada_JSON.Read_Result :=
+              Ada_JSON.Read (Monitor.JSON.WS_Event_JSON (Demo_Ev));
          begin
             Assert (Live_Res.Success, "Live snapshot JSON parses with Ada_JSON");
             Assert (Ada_JSON.Has_Field (Live_Res.Value, "inverter")
                     and then Ada_JSON.Has_Field (Live_Res.Value, "ksem")
                     and then Ada_JSON.Has_Field (Live_Res.Value, "derived"),
                     "Live snapshot JSON contains inverter, ksem, derived");
+            Assert (WS_Live.Success
+                    and then String'(Ada_JSON.Get (WS_Live.Value, "type")) = "live"
+                    and then Ada_JSON.Has_Field (WS_Live.Value, "data"),
+                    "WS live push JSON has type=live and data");
+            Assert (WS_Smpl.Success
+                    and then String'(Ada_JSON.Get (WS_Smpl.Value, "type")) = "sample"
+                    and then Ada_JSON.Has_Field (WS_Smpl.Value, "history_point")
+                    and then Ada_JSON.Has_Field (WS_Smpl.Value, "ksem_phase")
+                    and then Ada_JSON.Has_Field (WS_Smpl.Value, "mppt"),
+                    "WS sample push JSON contains history_point, ksem_phase, mppt");
+            Assert (WS_Ev.Success
+                    and then String'(Ada_JSON.Get (WS_Ev.Value, "type")) = "event"
+                    and then Ada_JSON.Has_Field (WS_Ev.Value, "data"),
+                    "WS event push JSON has type=event and data");
          end;
       end;
 
