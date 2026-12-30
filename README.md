@@ -125,7 +125,7 @@ Two distinct frequency bands exist in a residential PV / smart-meter installatio
 
 By the **Nyquist–Shannon sampling theorem**, band-limiting **must happen before decimation**:
 
-$$f_{\text{alias}} = \bigl| f - k \cdot f_{\text{db}} \bigr| \quad \text{for } k \in \mathbb{Z} \text{ such that } f_{\text{alias}} \in \bigl[0,\, f_{\text{db}}/2\bigr]$$
+$$f_{\text{alias}} = \bigl\lvert f - k \cdot f_{\text{db}} \bigr\rvert \quad \text{for } k \in \mathbb{Z} \text{ such that } f_{\text{alias}} \in \bigl[0, f_{\text{db}}/2\bigr]$$
 
 Applying a low-pass filter *after* polling slowly at $T_{\text{db}}$ cannot separate aliased energy from real slow signals — the spectral folding has already occurred at the sampler. Oversampling at $T_{\text{poll}} \ll T_{\text{db}}$, filtering digitally with a PT1 element, and only then decimating to $T_{\text{db}}$ preserves the baseband while attenuating fold-over components.
 
@@ -151,18 +151,18 @@ SunSpec Modbus TCP          Exact ZOH PT1 Filter             Decimator (M = T_db
 | DB Nyquist frequency $f_N$ | `0.100 Hz` | `0.250 Hz` | $f_N = f_{\text{db}} / 2$ |
 | PT1 time constant $\tau$ | `5000 ms` (`5.0 s`) | `2000 ms` (`2.0 s`) | Configurable ($\tau = 0$ disables) |
 | $-3\text{ dB}$ cutoff frequency $f_c$ | `0.0318 Hz` | `0.0796 Hz` | $f_c = 1 / (2\pi\tau)$ |
-| Attenuation at $f_N$ | **$-10.4\text{ dB}$** | **$-10.4\text{ dB}$** | $20\log_{10}\!\bigl\lvert H(j 2\pi f_N)\bigr\rvert$ |
-| Attenuation at $f_{\text{db}}$ (DC alias) | **$-16.1\text{ dB}$** | **$-16.1\text{ dB}$** | $20\log_{10}\!\bigl\lvert H(j 2\pi f_{\text{db}})\bigr\rvert$ |
-| Attenuation at $f_{\text{poll}}/2$ | **$-23.9\text{ dB}$** | **$-30.0\text{ dB}$** | $20\log_{10}\!\bigl\lvert H(j\pi f_{\text{poll}})\bigr\rvert$ |
+| Attenuation at $f_N$ | **$-10.4\text{ dB}$** | **$-10.4\text{ dB}$** | $20\log_{10}\bigl\lvert H(j 2\pi f_N)\bigr\rvert$ |
+| Attenuation at $f_{\text{db}}$ (DC alias) | **$-16.1\text{ dB}$** | **$-16.1\text{ dB}$** | $20\log_{10}\bigl\lvert H(j 2\pi f_{\text{db}})\bigr\rvert$ |
+| Attenuation at $f_{\text{poll}}/2$ | **$-23.9\text{ dB}$** | **$-30.0\text{ dB}$** | $20\log_{10}\bigl\lvert H(j\pi f_{\text{poll}})\bigr\rvert$ |
 | Approx. retention at `1 GB` (`2,000,000` rows) | **~115 days** | **~46 days** | $N_{\max} \cdot T_{\text{db}}$ |
 
-> Choosing $\tau = T_{\text{db}}$ sets $\omega_N \tau = \pi$, giving a clean, jitter-resilient balance between aliasing suppression ($-10.4\text{ dB}$ at $f_N$, $-16.1\text{ dB}$ at $f_{\text{db}}$) and transient responsiveness. Note that **first-order roll-off is $-20\text{ dB/dec}$**; if sharper attenuation is required for strongly pulsed loads, increase $\tau$ to $2\,T_{\text{db}}$ (e.g. `4000 ms` on KSEM).
+> Choosing $\tau = T_{\text{db}}$ sets $\omega_N \tau = \pi$, giving a clean, jitter-resilient balance between aliasing suppression ($-10.4\text{ dB}$ at $f_N$, $-16.1\text{ dB}$ at $f_{\text{db}}$) and transient responsiveness. Note that **first-order roll-off is $-20\text{ dB/dec}$**; if sharper attenuation is required for strongly pulsed loads, increase $\tau$ to $2 T_{\text{db}}$ (e.g. `4000 ms` on KSEM).
 
 ### 3. Continuous-Time PT1 System Dynamics
 
 A PT1 (proportional first-order lag) element obeys the linear constant-coefficient ODE:
 
-$$\tau\,\frac{dy(t)}{dt} + y(t) = x(t)$$
+$$\tau \frac{dy(t)}{dt} + y(t) = x(t)$$
 
 with Laplace transfer function (single real pole at $s = -1/\tau$):
 
@@ -170,35 +170,29 @@ $$H(s) = \frac{Y(s)}{X(s)} = \frac{1}{1 + \tau s}$$
 
 Evaluating along the imaginary axis $s = j\omega$ ($\omega = 2\pi f$) yields:
 
-- **Magnitude response (Bode gain)**:
+**Magnitude response (Bode gain):**
 
-  ```math
-  \bigl\lvert H(j\omega)\bigr\rvert = \frac{1}{\sqrt{1 + (\omega\tau)^2}}, \qquad \lvert H\rvert_{\text{dB}} = -10 \log_{10}\!\bigl(1 + (\omega\tau)^2\bigr)
-  ```
+$$\bigl\lvert H(j\omega)\bigr\rvert = \frac{1}{\sqrt{1 + (\omega\tau)^2}}, \qquad \lvert H\rvert_{\text{dB}} = -10 \log_{10}\bigl(1 + (\omega\tau)^2\bigr)$$
 
-  At the cutoff frequency $f_c = \frac{1}{2\pi\tau}$ ($\omega_c\tau = 1$), $\lvert H(j\omega_c)\rvert = 1/\sqrt{2} \approx -3.01\text{ dB}$. For $\omega\tau \gg 1$, the slope approaches **$-20\text{ dB/decade}$**.
-- **Phase response**:
+At the cutoff frequency $f_c = \frac{1}{2\pi\tau}$ ($\omega_c\tau = 1$), $\lvert H(j\omega_c)\rvert = 1/\sqrt{2} \approx -3.01\text{ dB}$. For $\omega\tau \gg 1$, the slope approaches **$-20\text{ dB/decade}$**.
 
-  ```math
-  \varphi(\omega) = -\arctan(\omega\tau)
-  ```
+**Phase response:**
 
-- **Group delay**:
+$$\varphi(\omega) = -\arctan(\omega\tau)$$
 
-  ```math
-  \tau_g(\omega) = -\frac{d\varphi}{d\omega} = \frac{\tau}{1 + (\omega\tau)^2} \quad \Longrightarrow \quad \tau_g(0) = \tau
-  ```
+**Group delay:**
 
-  Low-frequency trends are simply delayed by approximately $\tau$ seconds without distortion or ringing (zero overshoot, monotonically positive impulse response).
-- **Step response** for a unit step $x(t) = u(t)$ from $y(0) = 0$:
+$$\tau_g(\omega) = -\frac{d\varphi}{d\omega} = \frac{\tau}{1 + (\omega\tau)^2} \quad \Longrightarrow \quad \tau_g(0) = \tau$$
 
-  ```math
-  y(t) = 1 - e^{-t/\tau}
-  ```
+Low-frequency trends are simply delayed by approximately $\tau$ seconds without distortion or ringing (zero overshoot, monotonically positive impulse response).
 
-  - $t = 1\tau$: `63.21%`
-  - $t = 3\tau$: `95.02%`
-  - $t = 5\tau$: `99.33%`
+**Step response** for a unit step $x(t) = u(t)$ from $y(0) = 0$:
+
+$$y(t) = 1 - e^{-t/\tau}$$
+
+- $t = 1\tau$: `63.21%`
+- $t = 3\tau$: `95.02%`
+- $t = 5\tau$: `99.33%`
 
 ### 4. Exact Zero-Order-Hold (ZOH) Discretization
 
@@ -206,7 +200,7 @@ Because Modbus TCP polling exhibits real-world round-trip-time (RTT) jitter (esp
 
 Instead, KostalMonitor uses the **exact zero-order-hold (ZOH)** discretization driven by the monotonic clock delta $\Delta t_k = t_k - t_{k-1}$ (`Monitor.Time.Monotonic_Ms`):
 
-$$y_k = y_{k-1} + \alpha_k \,(x_k - y_{k-1}), \qquad \alpha_k = 1 - e^{-\Delta t_k / \tau}$$
+$$y_k = y_{k-1} + \alpha_k (x_k - y_{k-1}), \qquad \alpha_k = 1 - e^{-\Delta t_k / \tau}$$
 
 Properties of this formulation (implemented in `Long_Float` precision):
 
@@ -221,15 +215,14 @@ Properties of this formulation (implemented in `Long_Float` precision):
 Not every register is suited for a PT1 filter:
 
 - **Filtered (instantaneous analog quantities)**: Active/apparent/reactive power (`W`, `VA`, `VAR`), phase voltages (`V`), currents (`A`), grid frequency (`Hz`), power factor (`PF`), temperatures (`°C`), battery `SOC`/`SOH`/cell voltages, and per-string MPPT `V`/`A`/`W`.
-- **Never filtered (passed through raw)**:
-  - **Cumulative energy counters** (`ac_energy_wh`, `total_imp_wh`, `total_exp_wh`): A PT1 is a **Type-0** system. On a constant-power load producing an energy ramp $E(t) = P \cdot t$, its Laplace transform error is:
+- **Never filtered (discrete states & diagnostics)**: `ts_ms`, `op_state`, `has_storage`, `bat_cycles`, `bat_status`, `bat_alarm`, `mppt_count`, `rtt_ms`.
+- **Never filtered (cumulative energy counters)**: `ac_energy_wh`, `total_imp_wh`, `total_exp_wh`.
 
-    ```math
-    E_{\text{err}}(s) = \bigl(1 - H(s)\bigr)\frac{P}{s^2} = \frac{\tau s}{1 + \tau s}\frac{P}{s^2} \;\xrightarrow{\;\text{Final Value Theorem}\;}\; e_\infty = \lim_{s \to 0} s E_{\text{err}}(s) = \tau \cdot P
-    ```
+A PT1 is a **Type-0** system. On a constant-power load producing an energy ramp $E(t) = P \cdot t$, its Laplace transform error is:
 
-    Filtering energy counters would introduce a **permanent steady-state lag error proportional to power** and distort energy deltas across load transitions.
-  - **Discrete states & diagnostics**: `ts_ms`, `op_state`, `has_storage`, `bat_cycles`, `bat_status`, `bat_alarm`, `mppt_count`, `rtt_ms`.
+$$E_{\text{err}}(s) = \bigl(1 - H(s)\bigr)\frac{P}{s^2} = \frac{\tau s}{1 + \tau s}\frac{P}{s^2} \quad \xrightarrow{\text{Final Value Theorem}} \quad e_\infty = \lim_{s \to 0} s E_{\text{err}}(s) = \tau \cdot P$$
+
+Filtering energy counters would introduce a **permanent steady-state lag error proportional to power** and distort energy deltas across load transitions.
 
 ### 6. Tuning & Configuration
 
