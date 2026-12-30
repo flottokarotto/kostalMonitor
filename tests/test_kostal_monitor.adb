@@ -240,10 +240,17 @@ procedure Test_Kostal_Monitor is
          end;
 
          Assert (Sum_Res.Success, "Energy summary JSON parses with Ada_JSON");
+         Assert (Ada_JSON.Has_Field (Sum_Res.Value, "today"),
+                 "Energy summary includes server-local today field");
          declare
+            Today_S  : constant String := Ada_JSON.Get (Sum_Res.Value, "today");
             Days_Arr : constant Ada_JSON.JSON_Array := Ada_JSON.Get (Sum_Res.Value, "days");
             D0       : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Days_Arr, 1);
          begin
+            Assert (Today_S'Length = 10
+                    and then Today_S (Today_S'First + 4) = '-'
+                    and then Today_S (Today_S'First + 7) = '-',
+                    "Energy summary today is formatted YYYY-MM-DD");
             Assert (abs (Long_Float'(Ada_JSON.Get (D0, "yield_kwh")) - 1.0) < 0.001,
                     "Energy summary yield delta = 1.000 kWh");
             Assert (abs (Long_Float'(Ada_JSON.Get (D0, "export_kwh")) - 1.2) < 0.001,
@@ -254,6 +261,99 @@ procedure Test_Kostal_Monitor is
 
          Assert (Contains (CSV, "ts_ms,total_power_w"), "CSV export has expected header");
          Assert (Contains (CSV, "-1150.000"), "CSV export contains sample value");
+
+         --  Bounded CSV export & streaming to file
+         declare
+            Limited_CSV : constant String := To_String
+              (Monitor.Database.Export_CSV
+                 (Tmp_DB, Monitor.Database.Table_KSEM, Base_Ts, Base_Ts + 10_000, Max_Rows => 2));
+            CSV_Path    : constant String := "/tmp/kostal_monitor_export_test.csv";
+            Row_Cnt     : Natural := 0;
+            Trunc       : Boolean := False;
+            F           : File_Type;
+            Line_Cnt    : Natural := 0;
+            NL_Cnt      : Natural := 0;
+         begin
+            for Ch of Limited_CSV loop
+               if Ch = ASCII.LF then
+                  NL_Cnt := NL_Cnt + 1;
+               end if;
+            end loop;
+            Assert (NL_Cnt = 3, "Export_CSV Max_Rows=2 emits header + 2 rows");
+
+            Monitor.Database.Export_CSV_To_File
+              (DB_Path   => Tmp_DB,
+               Table     => Monitor.Database.Table_KSEM,
+               From_Ms   => Base_Ts,
+               To_Ms     => Base_Ts + 10_000,
+               File_Path => CSV_Path,
+               Row_Count => Row_Cnt,
+               Truncated => Trunc,
+               Max_Rows  => 2);
+            Assert (Row_Cnt = 2 and then Trunc,
+                    "Export_CSV_To_File enforces Max_Rows=2 and flags Truncated");
+            Open (F, In_File, CSV_Path);
+            while not End_Of_File (F) loop
+               declare
+                  L : constant String := Get_Line (F);
+               begin
+                  if Line_Cnt = 0 then
+                     Assert (Contains (L, "ts_ms,total_power_w"),
+                             "Streamed CSV file has expected header");
+                  end if;
+                  Line_Cnt := Line_Cnt + 1;
+               end;
+            end loop;
+            Close (F);
+            Ada.Directories.Delete_File (CSV_Path);
+            Assert (Line_Cnt = 3, "Streamed CSV file has header + 2 data lines");
+         end;
+
+         --  Restart recovery closes active events with end_ts_ms and duration_ms
+         declare
+            Orphan_Start : constant Monitor.Time.Timestamp_Ms := Monitor.Time.Now_Ms - 5_000;
+            Orphan       : constant Event_Record :=
+              (Event_UID     => To_Unbounded_String ("orphan-restart-1"),
+               Start_Ts_Ms   => Orphan_Start,
+               End_Ts_Ms     => 0,
+               Duration_Ms   => 0,
+               Source        => To_Unbounded_String ("ksem"),
+               Event_Type    => To_Unbounded_String ("over_voltage"),
+               Channel       => To_Unbounded_String ("L1"),
+               Severity      => To_Unbounded_String ("warning"),
+               Threshold     => 253.0,
+               Trigger_Value => 255.0,
+               Peak_Value    => 256.0,
+               Peak_Ts_Ms    => Orphan_Start,
+               Unit          => To_Unbounded_String ("V"),
+               Active        => True,
+               Trace_JSON    => Null_Unbounded_String);
+         begin
+            Monitor.Database.Open_Writer (W, Tmp_DB);
+            Monitor.Database.Upsert_Events (W, [1 => Orphan]);
+            Monitor.Database.Close_Writer (W);
+
+            Monitor.Database.Initialize_Schema (Tmp_DB);
+            declare
+               Ev_Str : constant String := To_String
+                 (Monitor.Database.Query_Events_JSON
+                    (Tmp_DB, Orphan_Start - 1_000, Monitor.Time.Now_Ms + 1_000));
+               Ev_Res : constant Ada_JSON.Read_Result := Ada_JSON.Read (Ev_Str);
+            begin
+               Assert (Ev_Res.Success, "Post-restart events JSON parses");
+               declare
+                  Evs : constant Ada_JSON.JSON_Array := Ada_JSON.Get (Ev_Res.Value, "events");
+                  E0  : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Evs, 1);
+                  End_Ts : constant Integer_64 := Integer_64 (Ada_JSON.Int_64'(Ada_JSON.Get (E0, "end_ts_ms")));
+                  Dur_Ms : constant Integer_64 := Integer_64 (Ada_JSON.Int_64'(Ada_JSON.Get (E0, "duration_ms")));
+               begin
+                  Assert (not Boolean'(Ada_JSON.Get (E0, "active")),
+                          "Restart closes orphaned active event");
+                  Assert (End_Ts >= Orphan_Start and then Dur_Ms > 0,
+                          "Restart populates end_ts_ms and positive duration_ms");
+               end;
+            end;
+         end;
       end;
 
       Cleanup_DB;
@@ -949,8 +1049,31 @@ procedure Test_Kostal_Monitor is
       begin
          Assert (D.PV_Power_W > 100.0, "Derived PV power > 100 W");
          Assert (D.Home_Consumption_W > 0.0, "Derived home consumption > 0 W");
+         Assert (D.Balance_Valid, "Derived balance_valid is True with KSEM");
          Assert (S.Inverter_Rows = 1 and then S.KSEM_Rows = 1 and then S.MPPT_Rows = 3,
                  "Simulator samples persisted cleanly to SQLite");
+
+         declare
+            Empty_K   : KSEM_Sample;
+            D_No_KSEM : constant Derived_Metrics := Compute_Derived (Inv_S, Empty_K);
+            Snap_NK   : Live_Snapshot;
+         begin
+            Assert (not D_No_KSEM.Balance_Valid
+                    and then D_No_KSEM.Autarky_Pct = 0.0
+                    and then D_No_KSEM.Self_Consumption_Pct = 0.0,
+                    "Compute_Derived marks balance invalid without KSEM");
+            Snap_NK.Inverter := Inv_S;
+            Snap_NK.Derived  := D_No_KSEM;
+            declare
+               NK_JSON : constant String :=
+                 To_String (Monitor.JSON.Live_Snapshot_JSON (Snap_NK));
+            begin
+               Assert (Contains (NK_JSON, """balance_valid"":false")
+                       and then Contains (NK_JSON, """autarky_pct"":null")
+                       and then Contains (NK_JSON, """self_consumption_pct"":null"),
+                       "Live JSON emits null autarky/self_consumption without KSEM");
+            end;
+         end;
 
          Snap.Inverter  := Inv_S;
          Snap.KSEM      := K_S;

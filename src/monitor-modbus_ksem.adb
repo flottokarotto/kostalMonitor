@@ -298,6 +298,22 @@ package body Monitor.Modbus_KSEM is
       Ev_Cnt         : Natural := 0;
       St             : Status;
 
+      procedure Wait_Or_Shutdown (Duration_Ms : Natural) is
+         Target : constant Ada.Real_Time.Time := Clock + Milliseconds (Duration_Ms);
+      begin
+         while not Monitor.State.Live_State.Is_Shutdown and then Clock < Target loop
+            declare
+               Step_End : constant Ada.Real_Time.Time := Clock + Milliseconds (100);
+            begin
+               if Step_End < Target then
+                  delay until Step_End;
+               else
+                  delay until Target;
+               end if;
+            end;
+         end loop;
+      end Wait_Or_Shutdown;
+
       procedure Push_Emitted is
       begin
          for I in 1 .. Ev_Cnt loop
@@ -322,7 +338,7 @@ package body Monitor.Modbus_KSEM is
                Stats.Error_Count := Stats.Error_Count + 1;
                Stats.Last_Error  := To_Unbounded_String ("Connect failed: " & St'Image);
                Monitor.State.Live_State.Set_KSEM_Stats (Stats);
-               delay Duration (Backoff) / 1000.0;
+               Wait_Or_Shutdown (Backoff);
                Backoff := Natural'Min (Backoff * 2, 15_000);
             else
                MM.Initialize
@@ -336,7 +352,7 @@ package body Monitor.Modbus_KSEM is
                   Stats.Error_Count := Stats.Error_Count + 1;
                   Stats.Last_Error  := To_Unbounded_String ("Discover failed: " & St'Image);
                   Monitor.State.Live_State.Set_KSEM_Stats (Stats);
-                  delay Duration (Backoff) / 1000.0;
+                  Wait_Or_Shutdown (Backoff);
                   Backoff := Natural'Min (Backoff * 2, 15_000);
                else
                   Backoff         := 1000;
@@ -420,7 +436,17 @@ package body Monitor.Modbus_KSEM is
                      if Next_At < Clock then
                         Next_At := Clock;
                      end if;
-                     delay until Next_At;
+                     while not Monitor.State.Live_State.Is_Shutdown and then Clock < Next_At loop
+                        declare
+                           Step_End : constant Ada.Real_Time.Time := Clock + Milliseconds (100);
+                        begin
+                           if Step_End < Next_At then
+                              delay until Step_End;
+                           else
+                              delay until Next_At;
+                           end if;
+                        end;
+                     end loop;
                   end loop;
 
                   Disconnect (Conn);
@@ -433,7 +459,7 @@ package body Monitor.Modbus_KSEM is
                Stats.Error_Count := Stats.Error_Count + 1;
                Stats.Last_Error  := To_Unbounded_String (Ada.Exceptions.Exception_Message (E));
                Monitor.State.Live_State.Set_KSEM_Stats (Stats);
-               delay Duration (Backoff) / 1000.0;
+               Wait_Or_Shutdown (Backoff);
                Backoff := Natural'Min (Backoff * 2, 15_000);
          end;
       end loop;

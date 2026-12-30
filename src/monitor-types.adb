@@ -73,17 +73,26 @@ package body Monitor.Types is
          D.Home_Consumption_W := Float'Max (0.0, Inv.AC_Power_W);
       end if;
 
-      if D.Home_Consumption_W > 1.0 then
-         D.Autarky_Pct :=
-           Clamp (100.0 * (1.0 - Grid_Imp / D.Home_Consumption_W), 0.0, 100.0);
-      else
-         D.Autarky_Pct := 100.0;
-      end if;
+      if KSEM.Valid then
+         D.Balance_Valid := True;
+         if D.Home_Consumption_W > 1.0 then
+            D.Autarky_Pct :=
+              Clamp (100.0 * (1.0 - Grid_Imp / D.Home_Consumption_W), 0.0, 100.0);
+         elsif Inv.Valid then
+            D.Autarky_Pct := 100.0;
+         else
+            D.Autarky_Pct := 0.0;
+         end if;
 
-      if D.PV_Power_W > 1.0 then
-         D.Self_Consumption_Pct :=
-           Clamp (100.0 * (D.PV_Power_W - Grid_Exp) / D.PV_Power_W, 0.0, 100.0);
+         if D.PV_Power_W > 1.0 then
+            D.Self_Consumption_Pct :=
+              Clamp (100.0 * (D.PV_Power_W - Grid_Exp) / D.PV_Power_W, 0.0, 100.0);
+         else
+            D.Self_Consumption_Pct := 0.0;
+         end if;
       else
+         D.Balance_Valid        := False;
+         D.Autarky_Pct          := 0.0;
          D.Self_Consumption_Pct := 0.0;
       end if;
 

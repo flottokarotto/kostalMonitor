@@ -187,8 +187,14 @@ package body Monitor.JSON is
       Set_Safe_Float (Derived, "battery_power_w", D.Battery_Power_W, 1);
       Set_Safe_Float (Derived, "grid_power_w", D.Grid_Power_W, 1);
       Set_Safe_Float (Derived, "home_consumption_w", D.Home_Consumption_W, 1);
-      Set_Safe_Float (Derived, "autarky_pct", D.Autarky_Pct, 1);
-      Set_Safe_Float (Derived, "self_consumption_pct", D.Self_Consumption_Pct, 1);
+      Set_Field (Derived, "balance_valid", D.Balance_Valid);
+      if D.Balance_Valid then
+         Set_Safe_Float (Derived, "autarky_pct", D.Autarky_Pct, 1);
+         Set_Safe_Float (Derived, "self_consumption_pct", D.Self_Consumption_Pct, 1);
+      else
+         Set_Field (Derived, "autarky_pct", JSON_Null);
+         Set_Field (Derived, "self_consumption_pct", JSON_Null);
+      end if;
       Set_Safe_Float (Derived, "efficiency_pct", D.Efficiency_Pct, 1);
       Set_Field (Root, "derived", Derived);
 

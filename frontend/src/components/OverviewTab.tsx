@@ -32,8 +32,10 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
   const gridW = live.derived.grid_power_w;
   const gridImport = gridW >= 0;
   const batW = live.derived.battery_power_w;
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const todayRow = energy?.days.find((d) => d.date === todayStr) ?? energy?.days[energy.days.length - 1];
+  const now = new Date();
+  const localTodayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const todayStr = energy?.today || localTodayStr;
+  const todayRow = energy?.days.find((d) => d.date === todayStr);
 
   const chartData = (history?.points ?? []).map((p) => ({ ...p }));
 
@@ -100,7 +102,7 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
             <TrendingUp size={16} color="#34d399" />
           </div>
           <div className="kpi-value">
-            {todayRow ? `${todayRow.yield_kwh.toFixed(2)} kWh` : '—'}
+            {todayRow ? `${todayRow.yield_kwh.toFixed(2)} kWh` : energy ? '0.00 kWh' : '—'}
           </div>
           <div className="kpi-sub">
             {t.total}: {energy ? `${energy.totals.yield_kwh.toFixed(1)} kWh` : '—'}

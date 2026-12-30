@@ -288,7 +288,37 @@ package body Monitor.Database is
         "  trace_json TEXT" &
         ");");
       Exec (DB, "CREATE INDEX IF NOT EXISTS idx_events_start ON events (start_ts_ms);");
-      Exec (DB, "UPDATE events SET active = 0 WHERE active = 1;");
+      declare
+         Now_Ms : constant Monitor.Time.Timestamp_Ms := Monitor.Time.Now_Ms;
+         Stmt   : Sql_Statement := null;
+      begin
+         Prepare
+           (DB,
+            "UPDATE events " &
+            "SET active = 0, " &
+            "    end_ts_ms = CASE WHEN ? >= start_ts_ms THEN ? ELSE start_ts_ms END, " &
+            "    duration_ms = CASE " &
+            "      WHEN ? >= start_ts_ms THEN MAX(duration_ms, ? - start_ts_ms) " &
+            "      ELSE duration_ms " &
+            "    END " &
+            "WHERE active = 1;",
+            Stmt);
+         Bind (Stmt, 1, Now_Ms);
+         Bind (Stmt, 2, Now_Ms);
+         Bind (Stmt, 3, Now_Ms);
+         Bind (Stmt, 4, Now_Ms);
+         declare
+            Dummy : constant Integer := Step (Stmt);
+            pragma Unreferenced (Dummy);
+         begin
+            null;
+         end;
+         Finalize (Stmt);
+      exception
+         when others =>
+            Finalize (Stmt);
+            raise;
+      end;
       Exec (DB, "PRAGMA user_version = 3;");
 
       Close (DB);
@@ -1258,8 +1288,19 @@ package body Monitor.Database is
       Total_Yield  : IEEE_Float_64 := 0.0;
       Total_Import : IEEE_Float_64 := 0.0;
       Total_Export : IEEE_Float_64 := 0.0;
+      Today_Str    : Unbounded_String;
    begin
       Open_Read_Only (DB, DB_Path);
+
+      Prepare
+        (DB,
+         "SELECT strftime('%Y-%m-%d', ? / 1000, 'unixepoch', 'localtime');",
+         Stmt);
+      Bind (Stmt, 1, Monitor.Time.Now_Ms);
+      if Step (Stmt) = SQLITE_ROW and then not Is_Null (Stmt, 0) then
+         Today_Str := To_Unbounded_String (String'(Column (Stmt, 0)));
+      end if;
+      Finalize (Stmt);
 
       Prepare
         (DB,
@@ -1336,6 +1377,7 @@ package body Monitor.Database is
          Totals : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
          Days_A : Ada_JSON.JSON_Array := Ada_JSON.Empty_Array;
       begin
+         Ada_JSON.Set_Field (Root, "today", Today_Str);
          Monitor.JSON.Set_Safe_Double (Totals, "yield_kwh", Total_Yield, 2);
          Monitor.JSON.Set_Safe_Double (Totals, "import_kwh", Total_Import, 2);
          Monitor.JSON.Set_Safe_Double (Totals, "export_kwh", Total_Export, 2);
@@ -1572,23 +1614,15 @@ package body Monitor.Database is
          raise;
    end Query_Event_Trace_JSON;
 
-   ----------------
-   -- Export_CSV --
-   ----------------
-
-   function Export_CSV
-     (DB_Path : String;
-      Table   : Export_Table;
-      From_Ms : Monitor.Time.Timestamp_Ms;
-      To_Ms   : Monitor.Time.Timestamp_Ms) return Unbounded_String
+   procedure Prepare_CSV_Query
+     (DB             : DB_Descriptor;
+      Table          : Export_Table;
+      From_Ms        : Monitor.Time.Timestamp_Ms;
+      To_Ms          : Monitor.Time.Timestamp_Ms;
+      Limit_Plus_One : Positive;
+      Stmt           : out Sql_Statement)
    is
-      DB    : DB_Descriptor := null;
-      Stmt  : Sql_Statement := null;
-      Out_S : Unbounded_String;
-      Cols  : Natural;
    begin
-      Open_Read_Only (DB, DB_Path);
-
       case Table is
          when Table_Inverter =>
             Prepare
@@ -1598,7 +1632,7 @@ package body Monitor.Database is
                "dc_power_w,dc_voltage_v,dc_current_a,cabinet_temp_c,heatsink_temp_c," &
                "op_state,bat_soc_pct,bat_power_w,bat_voltage_v,bat_current_a," &
                "bat_soh_pct,bat_cycles,bat_cell_v_min,bat_cell_v_max,bat_status,bat_alarm,rtt_ms " &
-               "FROM inverter_samples WHERE ts_ms BETWEEN ? AND ? ORDER BY ts_ms ASC, id ASC;",
+               "FROM inverter_samples WHERE ts_ms BETWEEN ? AND ? ORDER BY ts_ms ASC, id ASC LIMIT ?;",
                Stmt);
          when Table_KSEM =>
             Prepare
@@ -1607,54 +1641,91 @@ package body Monitor.Database is
                "freq_hz,total_va,total_var,total_pf,total_exp_wh,total_imp_wh," &
                "l1_power_w,l2_power_w,l3_power_w,l1_voltage_v,l2_voltage_v,l3_voltage_v," &
                "l1_current_a,l2_current_a,l3_current_a,l1_pf,l2_pf,l3_pf,rtt_ms " &
-               "FROM ksem_samples WHERE ts_ms BETWEEN ? AND ? ORDER BY ts_ms ASC, id ASC;",
+               "FROM ksem_samples WHERE ts_ms BETWEEN ? AND ? ORDER BY ts_ms ASC, id ASC LIMIT ?;",
                Stmt);
          when Table_MPPT =>
             Prepare
               (DB,
                "SELECT ts_ms,string_id,voltage_v,current_a,power_w,state " &
-               "FROM mppt_samples WHERE ts_ms BETWEEN ? AND ? ORDER BY ts_ms ASC, sample_id ASC, string_id ASC;",
+               "FROM mppt_samples WHERE ts_ms BETWEEN ? AND ? ORDER BY ts_ms ASC, sample_id ASC, string_id ASC LIMIT ?;",
                Stmt);
          when Table_Events =>
             Prepare
               (DB,
                "SELECT id,start_ts_ms,end_ts_ms,duration_ms,source,event_type,channel," &
                "severity,threshold,trigger_value,peak_value,peak_ts_ms,unit,active " &
-               "FROM events WHERE start_ts_ms BETWEEN ? AND ? ORDER BY id ASC;",
+               "FROM events WHERE start_ts_ms BETWEEN ? AND ? ORDER BY id ASC LIMIT ?;",
                Stmt);
       end case;
 
       Bind (Stmt, 1, From_Ms);
       Bind (Stmt, 2, To_Ms);
+      Bind (Stmt, 3, Integer_64 (Limit_Plus_One));
+   end Prepare_CSV_Query;
 
-      Cols := Column_Count (Stmt);
+   function Format_CSV_Header (Stmt : Sql_Statement; Cols : Natural) return String is
+      Line : Unbounded_String;
+   begin
       for C in 0 .. Cols - 1 loop
          if C > 0 then
-            Append (Out_S, ",");
+            Append (Line, ",");
          end if;
-         Append (Out_S, Column_Name (Stmt, C));
+         Append (Line, Column_Name (Stmt, C));
       end loop;
+      return To_String (Line);
+   end Format_CSV_Header;
+
+   function Format_CSV_Row (Stmt : Sql_Statement; Cols : Natural) return String is
+      Line : Unbounded_String;
+   begin
+      for C in 0 .. Cols - 1 loop
+         if C > 0 then
+            Append (Line, ",");
+         end if;
+         if not Is_Null (Stmt, C) then
+            case Column_Type (Stmt, C) is
+               when SQLITE_INTEGER =>
+                  Append (Line, Fmt_CSV_I64 (Column (Stmt, C)));
+               when SQLITE_FLOAT =>
+                  Append (Line, Fmt_CSV_Double (Column (Stmt, C), 3));
+               when SQLITE_TEXT =>
+                  Append (Line, String'(Column (Stmt, C)));
+               when others =>
+                  null;
+            end case;
+         end if;
+      end loop;
+      return To_String (Line);
+   end Format_CSV_Row;
+
+   ----------------
+   -- Export_CSV --
+   ----------------
+
+   function Export_CSV
+     (DB_Path  : String;
+      Table    : Export_Table;
+      From_Ms  : Monitor.Time.Timestamp_Ms;
+      To_Ms    : Monitor.Time.Timestamp_Ms;
+      Max_Rows : Positive := Default_CSV_Max_Rows) return Unbounded_String
+   is
+      DB    : DB_Descriptor := null;
+      Stmt  : Sql_Statement := null;
+      Out_S : Unbounded_String;
+      Cols  : Natural;
+      Rows  : Natural := 0;
+   begin
+      Open_Read_Only (DB, DB_Path);
+      Prepare_CSV_Query (DB, Table, From_Ms, To_Ms, Max_Rows, Stmt);
+
+      Cols := Column_Count (Stmt);
+      Append (Out_S, Format_CSV_Header (Stmt, Cols));
       Append (Out_S, ASCII.LF);
 
-      while Step (Stmt) = SQLITE_ROW loop
-         for C in 0 .. Cols - 1 loop
-            if C > 0 then
-               Append (Out_S, ",");
-            end if;
-            if not Is_Null (Stmt, C) then
-               case Column_Type (Stmt, C) is
-                  when SQLITE_INTEGER =>
-                     Append (Out_S, Fmt_CSV_I64 (Column (Stmt, C)));
-                  when SQLITE_FLOAT =>
-                     Append (Out_S, Fmt_CSV_Double (Column (Stmt, C), 3));
-                  when SQLITE_TEXT =>
-                     Append (Out_S, String'(Column (Stmt, C)));
-                  when others =>
-                     null;
-               end case;
-            end if;
-         end loop;
+      while Rows < Max_Rows and then Step (Stmt) = SQLITE_ROW loop
+         Append (Out_S, Format_CSV_Row (Stmt, Cols));
          Append (Out_S, ASCII.LF);
+         Rows := Rows + 1;
       end loop;
 
       Finalize (Stmt);
@@ -1666,6 +1737,62 @@ package body Monitor.Database is
          Close (DB);
          raise;
    end Export_CSV;
+
+   ------------------------
+   -- Export_CSV_To_File --
+   ------------------------
+
+   procedure Export_CSV_To_File
+     (DB_Path   : String;
+      Table     : Export_Table;
+      From_Ms   : Monitor.Time.Timestamp_Ms;
+      To_Ms     : Monitor.Time.Timestamp_Ms;
+      File_Path : String;
+      Row_Count : out Natural;
+      Truncated : out Boolean;
+      Max_Rows  : Positive := Default_CSV_Max_Rows)
+   is
+      DB    : DB_Descriptor := null;
+      Stmt  : Sql_Statement := null;
+      File  : Ada.Text_IO.File_Type;
+      Cols  : Natural;
+      Limit : constant Positive :=
+        (if Max_Rows < Positive'Last then Max_Rows + 1 else Max_Rows);
+   begin
+      Row_Count := 0;
+      Truncated := False;
+
+      Open_Read_Only (DB, DB_Path);
+      Prepare_CSV_Query (DB, Table, From_Ms, To_Ms, Limit, Stmt);
+      Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, File_Path);
+
+      Cols := Column_Count (Stmt);
+      Ada.Text_IO.Put_Line (File, Format_CSV_Header (Stmt, Cols));
+
+      while Step (Stmt) = SQLITE_ROW loop
+         if Row_Count >= Max_Rows then
+            Truncated := True;
+            exit;
+         end if;
+         Ada.Text_IO.Put_Line (File, Format_CSV_Row (Stmt, Cols));
+         Row_Count := Row_Count + 1;
+      end loop;
+
+      Ada.Text_IO.Close (File);
+      Finalize (Stmt);
+      Close (DB);
+   exception
+      when others =>
+         if Ada.Text_IO.Is_Open (File) then
+            Ada.Text_IO.Close (File);
+         end if;
+         if Ada.Directories.Exists (File_Path) then
+            Ada.Directories.Delete_File (File_Path);
+         end if;
+         Finalize (Stmt);
+         Close (DB);
+         raise;
+   end Export_CSV_To_File;
 
    ------------------
    -- Get_DB_Stats --

@@ -81,11 +81,25 @@ package Monitor.Database is
      (DB_Path  : String;
       Event_Id : Interfaces.Integer_64) return Unbounded_String;
 
+   Default_CSV_Max_Rows : constant Positive := 100_000;
+   Max_CSV_Rows         : constant Positive := 250_000;
+
    function Export_CSV
-     (DB_Path : String;
-      Table   : Export_Table;
-      From_Ms : Monitor.Time.Timestamp_Ms;
-      To_Ms   : Monitor.Time.Timestamp_Ms) return Unbounded_String;
+     (DB_Path  : String;
+      Table    : Export_Table;
+      From_Ms  : Monitor.Time.Timestamp_Ms;
+      To_Ms    : Monitor.Time.Timestamp_Ms;
+      Max_Rows : Positive := Default_CSV_Max_Rows) return Unbounded_String;
+
+   procedure Export_CSV_To_File
+     (DB_Path   : String;
+      Table     : Export_Table;
+      From_Ms   : Monitor.Time.Timestamp_Ms;
+      To_Ms     : Monitor.Time.Timestamp_Ms;
+      File_Path : String;
+      Row_Count : out Natural;
+      Truncated : out Boolean;
+      Max_Rows  : Positive := Default_CSV_Max_Rows);
 
    function Get_DB_Stats (DB_Path : String) return DB_Stats;
 

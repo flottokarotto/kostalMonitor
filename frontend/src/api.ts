@@ -50,8 +50,9 @@ export interface LiveSnapshot {
     battery_power_w: number;
     grid_power_w: number;
     home_consumption_w: number;
-    autarky_pct: number;
-    self_consumption_pct: number;
+    balance_valid?: boolean;
+    autarky_pct: number | null;
+    self_consumption_pct: number | null;
     efficiency_pct: number;
   };
   inverter: {
@@ -193,6 +194,7 @@ export interface EnergyDay {
 }
 
 export interface EnergySummaryResponse {
+  today?: string;
   totals: {
     yield_kwh: number;
     import_kwh: number;

@@ -325,10 +325,18 @@ export function EventsTab({ events, status, rangeWindow }: EventsTabProps) {
                       <td className="mono">{fmtVal(ev.trigger_value, ev.unit)}</td>
                       <td className="mono">{fmtVal(ev.peak_value, ev.unit)}</td>
                       <td className="mono">{ev.unit ? fmtVal(ev.threshold, ev.unit) : '—'}</td>
-                      <td className="mono">{ev.active ? '…' : fmtDuration(ev.duration_ms)}</td>
+                      <td className="mono">
+                        {ev.active ? '…' : ev.end_ts_ms === null ? '—' : fmtDuration(ev.duration_ms)}
+                      </td>
                       <td>
-                        <span className={`badge ${ev.active ? 'err' : 'ok'}`}>
-                          {ev.active ? t.eventsStateActive : t.eventsStateCleared}
+                        <span
+                          className={`badge ${ev.active ? 'err' : ev.end_ts_ms === null ? 'warn' : 'ok'}`}
+                        >
+                          {ev.active
+                            ? t.eventsStateActive
+                            : ev.end_ts_ms === null
+                              ? t.eventsStateInterrupted
+                              : t.eventsStateCleared}
                         </span>
                       </td>
                     </tr>

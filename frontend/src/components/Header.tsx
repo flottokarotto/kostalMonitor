@@ -98,7 +98,7 @@ export function Header({
           {live && (
             <span className="pill">
               <Gauge size={13} />
-              {live.derived.autarky_pct.toFixed(0)}% {t.autarky}
+              {live.derived.autarky_pct !== null ? `${live.derived.autarky_pct.toFixed(0)}%` : '—'} {t.autarky}
             </span>
           )}
           <div className="seg" role="group" aria-label="Language">

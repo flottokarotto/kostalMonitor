@@ -118,6 +118,7 @@ package Monitor.Types is
       Battery_Power_W      : Float := 0.0;  --  + charging, - discharging
       Grid_Power_W         : Float := 0.0;  --  + import, - export
       Home_Consumption_W   : Float := 0.0;
+      Balance_Valid        : Boolean := False;
       Autarky_Pct          : Float := 0.0;
       Self_Consumption_Pct : Float := 0.0;
       Efficiency_Pct       : Float := 0.0;

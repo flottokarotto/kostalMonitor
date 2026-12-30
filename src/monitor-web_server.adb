@@ -32,6 +32,20 @@ package body Monitor.Web_Server is
    Running  : Boolean := False;
    Curr_Cfg : Monitor.Config.App_Config;
 
+   protected Export_Seq is
+      procedure Next (Val : out Unsigned_64);
+   private
+      Counter : Unsigned_64 := 0;
+   end Export_Seq;
+
+   protected body Export_Seq is
+      procedure Next (Val : out Unsigned_64) is
+      begin
+         Counter := Counter + 1;
+         Val := Counter;
+      end Next;
+   end Export_Seq;
+
    function Is_Safe_Path (URI : String) return Boolean is
    begin
       if URI'Length = 0 then
@@ -307,20 +321,63 @@ package body Monitor.Web_Server is
             end if;
 
             declare
-               CSV : constant Unbounded_String :=
-                 Monitor.Database.Export_CSV (DB_Path, Tbl, From_Ms, To_Ms);
-               R   : AWS.Response.Data := AWS.Response.Build
-                 (Content_Type    => "text/csv; charset=utf-8",
-                  UString_Message => CSV,
-                  Status_Code     => AWS.Messages.S200,
-                  Cache_Control   => AWS.Messages.No_Store);
+               Max_Rows  : constant Positive :=
+                 Parse_Pos_Param
+                   (Params,
+                    "limit",
+                    Monitor.Database.Default_CSV_Max_Rows,
+                    Monitor.Database.Max_CSV_Rows);
+               Seq       : Unsigned_64;
+               Row_Count : Natural := 0;
+               Truncated : Boolean := False;
             begin
-               Add_CORS (R);
-               AWS.Response.Set.Add_Header
-                 (R,
-                  "Content-Disposition",
-                  "attachment; filename=""" & To_String (Name) & """");
-               return R;
+               Export_Seq.Next (Seq);
+               declare
+                  Now_Img  : constant String :=
+                    Ada.Strings.Fixed.Trim (Now'Image, Ada.Strings.Left);
+                  Seq_Img  : constant String :=
+                    Ada.Strings.Fixed.Trim (Seq'Image, Ada.Strings.Left);
+                  Tmp_Path : constant String :=
+                    "/tmp/kostal_export_" & Now_Img & "_" & Seq_Img & ".csv";
+               begin
+                  Monitor.Database.Export_CSV_To_File
+                    (DB_Path   => DB_Path,
+                     Table     => Tbl,
+                     From_Ms   => From_Ms,
+                     To_Ms     => To_Ms,
+                     File_Path => Tmp_Path,
+                     Row_Count => Row_Count,
+                     Truncated => Truncated,
+                     Max_Rows  => Max_Rows);
+                  declare
+                     R : AWS.Response.Data := AWS.Response.File
+                       (Content_Type  => "text/csv; charset=utf-8",
+                        Filename      => Tmp_Path,
+                        Status_Code   => AWS.Messages.S200,
+                        Cache_Control => AWS.Messages.No_Store,
+                        Once          => True,
+                        Disposition   => AWS.Response.Attachment,
+                        User_Filename => To_String (Name));
+                  begin
+                     Add_CORS (R);
+                     AWS.Response.Set.Add_Header
+                       (R, "X-CSV-Rows",
+                        Ada.Strings.Fixed.Trim (Row_Count'Image, Ada.Strings.Left));
+                     AWS.Response.Set.Add_Header
+                       (R, "X-CSV-Row-Limit",
+                        Ada.Strings.Fixed.Trim (Max_Rows'Image, Ada.Strings.Left));
+                     AWS.Response.Set.Add_Header
+                       (R, "X-CSV-Truncated",
+                        (if Truncated then "true" else "false"));
+                     return R;
+                  end;
+               exception
+                  when others =>
+                     if Ada.Directories.Exists (Tmp_Path) then
+                        Ada.Directories.Delete_File (Tmp_Path);
+                     end if;
+                     raise;
+               end;
             end;
          end;
 

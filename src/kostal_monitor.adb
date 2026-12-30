@@ -40,45 +40,96 @@ procedure Kostal_Monitor is
       Inv_Buf    : Monitor.Types.Inverter_Sample_Array (1 .. Monitor.State.Queue_Capacity);
       KSEM_Buf   : Monitor.Types.KSEM_Sample_Array (1 .. Monitor.State.Queue_Capacity);
       Ev_Buf     : Monitor.Types.Event_Record_Array (1 .. Monitor.State.Event_Queue_Capacity);
-      Inv_Cnt    : Natural;
-      KSEM_Cnt   : Natural;
-      Ev_Cnt     : Natural;
+      Inv_Cnt    : Natural := 0;
+      KSEM_Cnt   : Natural := 0;
+      Ev_Cnt     : Natural := 0;
       Inv_Meta   : Monitor.Types.Device_Metadata;
       KSEM_Meta  : Monitor.Types.Device_Metadata;
-      Inv_Dirty  : Boolean;
-      KSEM_Dirty : Boolean;
+      Inv_Dirty  : Boolean := False;
+      KSEM_Dirty : Boolean := False;
       Next_Flush : Ada.Real_Time.Time;
       Last_Prune : Integer_64 := Monitor.Time.Monotonic_Ms;
       Stopped    : Boolean := False;
 
       procedure Do_Flush is
+         New_Inv_Meta   : Monitor.Types.Device_Metadata;
+         New_KSEM_Meta  : Monitor.Types.Device_Metadata;
+         New_Inv_Dirty  : Boolean := False;
+         New_KSEM_Dirty : Boolean := False;
+         Added          : Natural := 0;
       begin
-         Monitor.State.Live_State.Pop_Dirty_Meta
-           (Inv_Meta, Inv_Dirty, KSEM_Meta, KSEM_Dirty);
-         if Inv_Dirty then
-            Monitor.Database.Upsert_Device (Writer, Inv_Meta);
-         end if;
-         if KSEM_Dirty then
-            Monitor.Database.Upsert_Device (Writer, KSEM_Meta);
-         end if;
+         --  Stage 1: device metadata (keep dirty flags on error for retry)
+         begin
+            Monitor.State.Live_State.Pop_Dirty_Meta
+              (New_Inv_Meta, New_Inv_Dirty, New_KSEM_Meta, New_KSEM_Dirty);
+            if New_Inv_Dirty then
+               Inv_Meta  := New_Inv_Meta;
+               Inv_Dirty := True;
+            end if;
+            if New_KSEM_Dirty then
+               KSEM_Meta  := New_KSEM_Meta;
+               KSEM_Dirty := True;
+            end if;
 
-         Monitor.State.Live_State.Drain_Inverter (Inv_Buf, Inv_Cnt);
-         Monitor.State.Live_State.Drain_KSEM (KSEM_Buf, KSEM_Cnt);
-         if Inv_Cnt > 0 or else KSEM_Cnt > 0 then
-            Monitor.Database.Flush_Batch
-              (Writer, Inv_Buf (1 .. Inv_Cnt), KSEM_Buf (1 .. KSEM_Cnt));
-            Monitor.Database.Enforce_Max_Samples (Writer, Max_Samples);
-         end if;
+            if Inv_Dirty then
+               Monitor.Database.Upsert_Device (Writer, Inv_Meta);
+               Inv_Dirty := False;
+            end if;
+            if KSEM_Dirty then
+               Monitor.Database.Upsert_Device (Writer, KSEM_Meta);
+               KSEM_Dirty := False;
+            end if;
+         exception
+            when E : others =>
+               Put_Line (Standard_Error,
+                         "[db-writer] metadata flush error: "
+                         & Ada.Exceptions.Exception_Message (E));
+         end;
 
-         Monitor.State.Live_State.Drain_Events (Ev_Buf, Ev_Cnt);
-         if Ev_Cnt > 0 then
-            Monitor.Database.Upsert_Events (Writer, Ev_Buf (1 .. Ev_Cnt));
-            Monitor.Database.Enforce_Max_Events (Writer, Max_Events);
-         end if;
-      exception
-         when E : others =>
-            Put_Line (Standard_Error,
-                      "[db-writer] flush error: " & Ada.Exceptions.Exception_Message (E));
+         --  Stage 2: samples (retain pending buffers across failed inserts)
+         begin
+            if Inv_Cnt < Inv_Buf'Last then
+               Monitor.State.Live_State.Drain_Inverter
+                 (Inv_Buf (Inv_Cnt + 1 .. Inv_Buf'Last), Added);
+               Inv_Cnt := Inv_Cnt + Added;
+            end if;
+            if KSEM_Cnt < KSEM_Buf'Last then
+               Monitor.State.Live_State.Drain_KSEM
+                 (KSEM_Buf (KSEM_Cnt + 1 .. KSEM_Buf'Last), Added);
+               KSEM_Cnt := KSEM_Cnt + Added;
+            end if;
+            if Inv_Cnt > 0 or else KSEM_Cnt > 0 then
+               Monitor.Database.Flush_Batch
+                 (Writer, Inv_Buf (1 .. Inv_Cnt), KSEM_Buf (1 .. KSEM_Cnt));
+               Inv_Cnt  := 0;
+               KSEM_Cnt := 0;
+               Monitor.Database.Enforce_Max_Samples (Writer, Max_Samples);
+            end if;
+         exception
+            when E : others =>
+               Put_Line (Standard_Error,
+                         "[db-writer] sample flush error: "
+                         & Ada.Exceptions.Exception_Message (E));
+         end;
+
+         --  Stage 3: events (retain pending buffer across failed inserts)
+         begin
+            if Ev_Cnt < Ev_Buf'Last then
+               Monitor.State.Live_State.Drain_Events
+                 (Ev_Buf (Ev_Cnt + 1 .. Ev_Buf'Last), Added);
+               Ev_Cnt := Ev_Cnt + Added;
+            end if;
+            if Ev_Cnt > 0 then
+               Monitor.Database.Upsert_Events (Writer, Ev_Buf (1 .. Ev_Cnt));
+               Ev_Cnt := 0;
+               Monitor.Database.Enforce_Max_Events (Writer, Max_Events);
+            end if;
+         exception
+            when E : others =>
+               Put_Line (Standard_Error,
+                         "[db-writer] event flush error: "
+                         & Ada.Exceptions.Exception_Message (E));
+         end;
       end Do_Flush;
    begin
       accept Start;
@@ -214,6 +265,32 @@ begin
       declare
          Writer_Task : DB_Writer_Task
            (Cfg.Flush_Interval_Ms, Cfg.Retention_Days, Cfg.Max_Samples, Cfg.Max_Events);
+
+         procedure Wait_Pollers (Max_Wait_Ms : Natural) is
+            Waited : Natural := 0;
+         begin
+            while Waited < Max_Wait_Ms loop
+               exit when (Inv_Poller = null or else Inv_Poller'Terminated)
+                 and then (KSEM_Poller = null or else KSEM_Poller'Terminated);
+               delay 0.05;
+               Waited := Waited + 50;
+            end loop;
+         end Wait_Pollers;
+
+         procedure Stop_Writer is
+         begin
+            if not Writer_Task'Terminated then
+               select
+                  Writer_Task.Stop;
+               or
+                  delay 5.0;
+                  Put_Line (Standard_Error, "[shutdown] timed out waiting for db-writer Stop");
+               end select;
+            end if;
+         exception
+            when Tasking_Error =>
+               Put_Line (Standard_Error, "[shutdown] db-writer already terminated");
+         end Stop_Writer;
       begin
          Writer_Task.Start;
 
@@ -261,9 +338,19 @@ begin
             Monitor.Simulator.Stop;
          end if;
 
-         --  Give pollers a brief window to notice shutdown
-         delay 0.4;
-         Writer_Task.Stop;
+         --  Wait for pollers to finish in-flight polls and flush events before stopping writer
+         Wait_Pollers (Max_Wait_Ms => 4_000);
+         Stop_Writer;
+      exception
+         when others =>
+            Monitor.State.Live_State.Request_Shutdown;
+            Monitor.Web_Server.Stop;
+            if Cfg.Simulate then
+               Monitor.Simulator.Stop;
+            end if;
+            Wait_Pollers (Max_Wait_Ms => 4_000);
+            Stop_Writer;
+            raise;
       end;
    end;
 
