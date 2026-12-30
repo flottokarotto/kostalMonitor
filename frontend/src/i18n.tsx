@@ -1,0 +1,533 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+
+export type Lang = 'de' | 'en';
+
+export interface Translations {
+  docTitle: string;
+  navAria: string;
+  tabOverview: string;
+  tabPhasor: string;
+  tabInverter: string;
+  tabKsem: string;
+  tabBattery: string;
+  tabSystem: string;
+  simulation: string;
+  invShort: string;
+  ksemShort: string;
+  offline: string;
+  connected: string;
+  autarky: string;
+  selfConsumption: string;
+  pause: string;
+  rangeTitle: string;
+  refreshTitle: string;
+  connIssue: string;
+  connectingBackend: string;
+  httpErrorPrefix: string;
+  connError: string;
+  historyError: string;
+
+  // Overview
+  pvPower: string;
+  homeConsumption: string;
+  gridImport: string;
+  gridExport: string;
+  grid: string;
+  batteryStorage: string;
+  charging: string;
+  discharging: string;
+  standby: string;
+  noBatteryDetected: string;
+  dailyYield: string;
+  total: string;
+  liveEnergyFlow: string;
+  asOf: string;
+  powerTimelineTitle: string;
+  minMaxEnvelope: string;
+  points: string;
+  bucket: string;
+  loadingData: string;
+  pvDc: string;
+  home: string;
+  gridLegend: string;
+  batteryChargeLegend: string;
+  pvMax: string;
+  pvMin: string;
+  dailyBalanceTitle: string;
+  daysRecorded: string;
+  pvYield: string;
+  exportLabel: string;
+  importLabel: string;
+
+  // Energy Flow SVG
+  flowAria: string;
+  flowPvGenerator: string;
+  flowInverter: string;
+  flowHome: string;
+  flowBattery: string;
+  flowBatteryNa: string;
+  flowImportDir: string;
+  flowExportDir: string;
+  flowLoadDir: string;
+  flowChargeDir: string;
+  flowDischargeDir: string;
+
+  // Phasor
+  phasorTitle: string;
+  phasorSub: string;
+  phasorNetTitle: string;
+  phasorInvTitle: string;
+  phasorKsemEmbeddedTitle: string;
+  phasorKsemEmbeddedSub: string;
+  phasorInvEmbeddedTitle: string;
+  phasorInvEmbeddedSub: string;
+  phasorAria: string;
+  uScale: string;
+  iScale: string;
+  apparentPower: string;
+  realPower: string;
+  reactivePower: string;
+  powerFactor: string;
+  frequency: string;
+  voltage: string;
+  current: string;
+  angle: string;
+  inductive: string;
+  capacitive: string;
+  exportShort: string;
+
+  // Inverter
+  dcInputPower: string;
+  acOutputPower: string;
+  efficiencyAndState: string;
+  temperature: string;
+  heatsink: string;
+  active: string;
+  mpptPowerPerString: string;
+  mpptVoltagePerString: string;
+  acMeasurementsTitle: string;
+  voltageCurrent: string;
+  totalEnergyAc: string;
+
+  // KSEM
+  phase: string;
+  phasePowerTitle: string;
+  phaseVoltageTitle: string;
+  gridFreqTitle: string;
+  currentLabel: string;
+  countersAndQuality: string;
+  totalImport: string;
+  totalExport: string;
+  totalRealPower: string;
+  powerFactorCosPhi: string;
+
+  // Battery
+  noBatteryTitle: string;
+  noBatteryDesc: string;
+  batteryAlarmBanner: string;
+  socTitle: string;
+  batteryMetricsTitle: string;
+  batteryPowerLabel: string;
+  sohLabel: string;
+  cyclesLabel: string;
+  cellVMin: string;
+  cellVAvg: string;
+  cellVMax: string;
+  socTimelineTitle: string;
+  batPowerTimelineTitle: string;
+
+  // System
+  kostalInverter: string;
+  ksemFullName: string;
+  mfrModel: string;
+  serial: string;
+  firmware: string;
+  endpoint: string;
+  sunspecModels: string;
+  pollRateRtt: string;
+  pollsErrors: string;
+  targetInterval: string;
+  sqliteDbTitle: string;
+  uptime: string;
+  dbFile: string;
+  sizeWal: string;
+  invRows: string;
+  ksemRows: string;
+  mpptRows: string;
+  maxSamplesOverflow: string;
+  unlimited: string;
+  oldestEntry: string;
+  newestEntry: string;
+  droppedQueue: string;
+  csvExportTitle: string;
+  csvInverter: string;
+  csvKsem: string;
+  csvMppt: string;
+}
+
+const DE: Translations = {
+  docTitle: 'KostalMonitor — Echtzeit PV & KSEM Dashboard',
+  navAria: 'Navigation',
+  tabOverview: 'Übersicht',
+  tabPhasor: 'Phasor',
+  tabInverter: 'Wechselrichter',
+  tabKsem: 'KSEM / Netz',
+  tabBattery: 'Batterie',
+  tabSystem: 'System & Export',
+  simulation: 'SIMULATION',
+  invShort: 'WR',
+  ksemShort: 'KSEM',
+  offline: 'Offline',
+  connected: 'Verbunden',
+  autarky: 'Autarkie',
+  selfConsumption: 'Eigenverbrauch',
+  pause: 'Pause',
+  rangeTitle: 'Zeitfenster für Diagramme',
+  refreshTitle: 'Live-Aktualisierungsrate',
+  connIssue: 'Verbindungsproblem',
+  connectingBackend: 'Verbinde mit KostalMonitor Backend',
+  httpErrorPrefix: 'HTTP',
+  connError: 'Verbindungsfehler',
+  historyError: 'Fehler beim Laden der Verlaufsdaten',
+
+  pvPower: 'PV-Leistung',
+  homeConsumption: 'Hausverbrauch',
+  gridImport: 'Netzbezug',
+  gridExport: 'Netzeinspeisung',
+  grid: 'Stromnetz',
+  batteryStorage: 'Batteriespeicher',
+  charging: 'Lädt',
+  discharging: 'Entlädt',
+  standby: 'Standby',
+  noBatteryDetected: 'Kein Speicher erkannt',
+  dailyYield: 'Tagesertrag',
+  total: 'Gesamt',
+  liveEnergyFlow: 'Live-Energiefluss',
+  asOf: 'Stand',
+  powerTimelineTitle: 'Leistungsverlauf (hochauflösend)',
+  minMaxEnvelope: 'Min/Max Hüllkurve',
+  points: 'Punkte',
+  bucket: 'Bucket',
+  loadingData: 'Lade Daten...',
+  pvDc: 'PV (DC)',
+  home: 'Haus',
+  gridLegend: 'Netz (+Bezug / -Einsp.)',
+  batteryChargeLegend: 'Batterie (+Lädt)',
+  pvMax: 'PV Max',
+  pvMin: 'PV Min',
+  dailyBalanceTitle: 'Tages-Energiebilanz (letzte 30 Tage)',
+  daysRecorded: 'Tage erfasst',
+  pvYield: 'PV-Ertrag',
+  exportLabel: 'Einspeisung',
+  importLabel: 'Netzbezug',
+
+  flowAria: 'Energieflussdiagramm',
+  flowPvGenerator: 'PV-GENERATOR',
+  flowInverter: 'WECHSELRICHTER',
+  flowHome: 'HAUSVERBRAUCH',
+  flowBattery: 'BATTERIE',
+  flowBatteryNa: 'BATTERIE (N/A)',
+  flowImportDir: 'Bezug →',
+  flowExportDir: '← Einspeisung',
+  flowLoadDir: 'Last →',
+  flowChargeDir: 'Laden ↓',
+  flowDischargeDir: 'Entladen ↑',
+
+  phasorTitle: 'Dreiphasen-Zeigerdiagramme',
+  phasorSub: 'Rechtsdrehfeld (IEC): V1 = 0°, V2 = -120°, V3 = +120° · Stromzeiger I mit Phasenwinkel φ',
+  phasorNetTitle: 'Netz (KSEM)',
+  phasorInvTitle: 'Wechselrichter (AC)',
+  phasorKsemEmbeddedTitle: 'Zeigerdiagramm Netz (KSEM)',
+  phasorKsemEmbeddedSub: '4-Quadranten-Phasenwinkel aus P & Q je Außenleiter',
+  phasorInvEmbeddedTitle: 'Zeigerdiagramm Wechselrichter (AC)',
+  phasorInvEmbeddedSub: 'Spannungs- & Stromzeiger aus SunSpec Model 103',
+  phasorAria: 'Zeigerdiagramm',
+  uScale: 'U-Skala',
+  iScale: 'I-Skala',
+  apparentPower: 'Scheinleistung',
+  realPower: 'Wirkleistung',
+  reactivePower: 'Blindleistung',
+  powerFactor: 'Leistungsfaktor',
+  frequency: 'Frequenz',
+  voltage: 'Spannung',
+  current: 'Strom',
+  angle: 'Winkel',
+  inductive: 'ind.',
+  capacitive: 'kap.',
+  exportShort: 'Einsp.',
+
+  dcInputPower: 'DC-Eingangsleistung',
+  acOutputPower: 'AC-Ausgangsleistung',
+  efficiencyAndState: 'Wirkungsgrad & Status',
+  temperature: 'Temperatur',
+  heatsink: 'Kühlkörper',
+  active: 'Aktiv',
+  mpptPowerPerString: 'MPPT-Leistung pro String',
+  mpptVoltagePerString: 'MPPT-Spannung pro String',
+  acMeasurementsTitle: 'AC-Messwerte & Energiezähler',
+  voltageCurrent: 'Spannung / Strom',
+  totalEnergyAc: 'Gesamtenergie (AC)',
+
+  phase: 'Phase',
+  phasePowerTitle: 'Phasenleistung (L1 / L2 / L3)',
+  phaseVoltageTitle: 'Phasenspannungen (L-N)',
+  gridFreqTitle: 'Netzfrequenz (hochauflösend)',
+  currentLabel: 'Aktuell',
+  countersAndQuality: 'Zählerstände & Leistungsqualität',
+  totalImport: 'Netzbezug gesamt',
+  totalExport: 'Netzeinspeisung gesamt',
+  totalRealPower: 'Wirkleistung gesamt',
+  powerFactorCosPhi: 'Leistungsfaktor (cos φ)',
+
+  noBatteryTitle: 'Kein Batteriespeicher erkannt',
+  noBatteryDesc: 'Der verbundene Wechselrichter meldet kein SunSpec-Speichermodell (Model 124 / 802).',
+  batteryAlarmBanner: 'Aktiver Batterie-Alarm im Wechselrichter (Model 802)!',
+  socTitle: 'Ladezustand (SOC)',
+  batteryMetricsTitle: 'Batterie-Kennwerte (Model 124 / 802)',
+  batteryPowerLabel: 'Leistung (+Lädt / -Entlädt)',
+  sohLabel: 'SOH (Gesundheit)',
+  cyclesLabel: 'Ladezyklen',
+  cellVMin: 'Zellspannung Min',
+  cellVAvg: 'Zellspannung Ø',
+  cellVMax: 'Zellspannung Max',
+  socTimelineTitle: 'SOC-Verlauf (%)',
+  batPowerTimelineTitle: 'Lade-/Entladeleistung (W)',
+
+  kostalInverter: 'Kostal Wechselrichter',
+  ksemFullName: 'Kostal Smart Energy Meter (KSEM)',
+  mfrModel: 'Hersteller / Modell',
+  serial: 'Seriennummer',
+  firmware: 'Firmware',
+  endpoint: 'Endpunkt',
+  sunspecModels: 'SunSpec Modelle',
+  pollRateRtt: 'Abrufrate / RTT',
+  pollsErrors: 'Polls / Fehler',
+  targetInterval: 'Soll-Intervall',
+  sqliteDbTitle: 'SQLite Datenbank (WAL-Modus)',
+  uptime: 'Laufzeit',
+  dbFile: 'Datenbankdatei',
+  sizeWal: 'Dateigröße / WAL',
+  invRows: 'Wechselrichter-Zeilen',
+  ksemRows: 'KSEM-Zeilen',
+  mpptRows: 'MPPT-String-Zeilen',
+  maxSamplesOverflow: 'Max. Samples (Überlauf)',
+  unlimited: 'Unbegrenzt',
+  oldestEntry: 'Ältester Eintrag',
+  newestEntry: 'Neuester Eintrag',
+  droppedQueue: 'Verworfene Queue-Einträge',
+  csvExportTitle: 'CSV-Export (aktives Zeitfenster)',
+  csvInverter: 'Wechselrichter CSV',
+  csvKsem: 'KSEM / Netz CSV',
+  csvMppt: 'MPPT Strings CSV',
+};
+
+const EN: Translations = {
+  docTitle: 'KostalMonitor — Real-Time PV & KSEM Dashboard',
+  navAria: 'Navigation',
+  tabOverview: 'Overview',
+  tabPhasor: 'Phasor',
+  tabInverter: 'Inverter',
+  tabKsem: 'KSEM / Grid',
+  tabBattery: 'Battery',
+  tabSystem: 'System & Export',
+  simulation: 'SIMULATION',
+  invShort: 'INV',
+  ksemShort: 'KSEM',
+  offline: 'Offline',
+  connected: 'Connected',
+  autarky: 'Autarky',
+  selfConsumption: 'Self-cons.',
+  pause: 'Pause',
+  rangeTitle: 'Chart time window',
+  refreshTitle: 'Live refresh rate',
+  connIssue: 'Connection issue',
+  connectingBackend: 'Connecting to KostalMonitor backend',
+  httpErrorPrefix: 'HTTP',
+  connError: 'Connection error',
+  historyError: 'Failed to load history data',
+
+  pvPower: 'PV Power',
+  homeConsumption: 'Home Consumption',
+  gridImport: 'Grid Import',
+  gridExport: 'Grid Export',
+  grid: 'Grid',
+  batteryStorage: 'Battery Storage',
+  charging: 'Charging',
+  discharging: 'Discharging',
+  standby: 'Standby',
+  noBatteryDetected: 'No battery detected',
+  dailyYield: 'Daily Yield',
+  total: 'Total',
+  liveEnergyFlow: 'Live Energy Flow',
+  asOf: 'Updated',
+  powerTimelineTitle: 'Power Timeline (High Resolution)',
+  minMaxEnvelope: 'Min/Max envelope',
+  points: 'points',
+  bucket: 'Bucket',
+  loadingData: 'Loading data...',
+  pvDc: 'PV (DC)',
+  home: 'Home',
+  gridLegend: 'Grid (+Import / -Export)',
+  batteryChargeLegend: 'Battery (+Charge)',
+  pvMax: 'PV Max',
+  pvMin: 'PV Min',
+  dailyBalanceTitle: 'Daily Energy Balance (Last 30 Days)',
+  daysRecorded: 'days recorded',
+  pvYield: 'PV Yield',
+  exportLabel: 'Export',
+  importLabel: 'Import',
+
+  flowAria: 'Energy flow diagram',
+  flowPvGenerator: 'PV GENERATOR',
+  flowInverter: 'INVERTER',
+  flowHome: 'HOME LOAD',
+  flowBattery: 'BATTERY',
+  flowBatteryNa: 'BATTERY (N/A)',
+  flowImportDir: 'Import →',
+  flowExportDir: '← Export',
+  flowLoadDir: 'Load →',
+  flowChargeDir: 'Charge ↓',
+  flowDischargeDir: 'Discharge ↑',
+
+  phasorTitle: 'Three-Phase Phasor Diagrams',
+  phasorSub: 'Positive sequence (IEC): V1 = 0°, V2 = -120°, V3 = +120° · Current vector I with phase angle φ',
+  phasorNetTitle: 'Grid (KSEM)',
+  phasorInvTitle: 'Inverter (AC)',
+  phasorKsemEmbeddedTitle: 'Phasor Diagram — Grid (KSEM)',
+  phasorKsemEmbeddedSub: '4-quadrant phase angles from per-phase P & Q',
+  phasorInvEmbeddedTitle: 'Phasor Diagram — Inverter (AC)',
+  phasorInvEmbeddedSub: 'Voltage & current vectors from SunSpec Model 103',
+  phasorAria: 'Phasor diagram',
+  uScale: 'V scale',
+  iScale: 'I scale',
+  apparentPower: 'Apparent power',
+  realPower: 'Real power',
+  reactivePower: 'Reactive power',
+  powerFactor: 'Power factor',
+  frequency: 'Frequency',
+  voltage: 'Voltage',
+  current: 'Current',
+  angle: 'Angle',
+  inductive: 'ind.',
+  capacitive: 'cap.',
+  exportShort: 'exp.',
+
+  dcInputPower: 'DC Input Power',
+  acOutputPower: 'AC Output Power',
+  efficiencyAndState: 'Efficiency & State',
+  temperature: 'Temperature',
+  heatsink: 'Heatsink',
+  active: 'Active',
+  mpptPowerPerString: 'MPPT Power per String',
+  mpptVoltagePerString: 'MPPT Voltage per String',
+  acMeasurementsTitle: 'AC Measurements & Energy Counter',
+  voltageCurrent: 'Voltage / Current',
+  totalEnergyAc: 'Total Energy (AC)',
+
+  phase: 'Phase',
+  phasePowerTitle: 'Phase Power (L1 / L2 / L3)',
+  phaseVoltageTitle: 'Phase Voltages (L-N)',
+  gridFreqTitle: 'Grid Frequency (High Resolution)',
+  currentLabel: 'Current',
+  countersAndQuality: 'Energy Counters & Power Quality',
+  totalImport: 'Total Grid Import',
+  totalExport: 'Total Grid Export',
+  totalRealPower: 'Total Real Power',
+  powerFactorCosPhi: 'Power Factor (cos φ)',
+
+  noBatteryTitle: 'No Battery Storage Detected',
+  noBatteryDesc: 'The connected inverter does not expose a SunSpec storage model (Model 124 / 802).',
+  batteryAlarmBanner: 'Active battery alarm reported by inverter (Model 802)!',
+  socTitle: 'State of Charge (SOC)',
+  batteryMetricsTitle: 'Battery Metrics (Model 124 / 802)',
+  batteryPowerLabel: 'Power (+Charge / -Discharge)',
+  sohLabel: 'SOH (Health)',
+  cyclesLabel: 'Charge Cycles',
+  cellVMin: 'Cell Voltage Min',
+  cellVAvg: 'Cell Voltage Avg',
+  cellVMax: 'Cell Voltage Max',
+  socTimelineTitle: 'SOC History (%)',
+  batPowerTimelineTitle: 'Charge/Discharge Power (W)',
+
+  kostalInverter: 'Kostal Inverter',
+  ksemFullName: 'Kostal Smart Energy Meter (KSEM)',
+  mfrModel: 'Manufacturer / Model',
+  serial: 'Serial Number',
+  firmware: 'Firmware',
+  endpoint: 'Endpoint',
+  sunspecModels: 'SunSpec Models',
+  pollRateRtt: 'Poll Rate / RTT',
+  pollsErrors: 'Polls / Errors',
+  targetInterval: 'Target Interval',
+  sqliteDbTitle: 'SQLite Database (WAL mode)',
+  uptime: 'Uptime',
+  dbFile: 'Database File',
+  sizeWal: 'File Size / WAL',
+  invRows: 'Inverter Rows',
+  ksemRows: 'KSEM Rows',
+  mpptRows: 'MPPT String Rows',
+  maxSamplesOverflow: 'Max Samples (Overflow)',
+  unlimited: 'Unlimited',
+  oldestEntry: 'Oldest Entry',
+  newestEntry: 'Newest Entry',
+  droppedQueue: 'Dropped Queue Entries',
+  csvExportTitle: 'CSV Export (Active Window)',
+  csvInverter: 'Inverter CSV',
+  csvKsem: 'KSEM / Grid CSV',
+  csvMppt: 'MPPT Strings CSV',
+};
+
+const STORAGE_KEY = 'kostal_monitor_lang';
+
+function detectInitialLang(): Lang {
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    if (saved === 'de' || saved === 'en') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  const nav = typeof navigator !== 'undefined' ? navigator.language.toLowerCase() : 'de';
+  return nav.startsWith('de') ? 'de' : 'en';
+}
+
+interface I18nContextValue {
+  lang: Lang;
+  setLang: (lang: Lang) => void;
+  t: Translations;
+  locale: string;
+}
+
+const I18nContext = createContext<I18nContextValue | null>(null);
+
+export function I18nProvider({ children }: { children: ReactNode }) {
+  const [lang, setLangState] = useState<Lang>(detectInitialLang);
+
+  const setLang = (next: Lang) => {
+    setLangState(next);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const t = lang === 'de' ? DE : EN;
+  const locale = lang === 'de' ? 'de-DE' : 'en-GB';
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.title = t.docTitle;
+  }, [lang, t.docTitle]);
+
+  return (
+    <I18nContext.Provider value={{ lang, setLang, t, locale }}>
+      {children}
+    </I18nContext.Provider>
+  );
+}
+
+export function useI18n(): I18nContextValue {
+  const ctx = useContext(I18nContext);
+  if (!ctx) throw new Error('useI18n must be used within I18nProvider');
+  return ctx;
+}

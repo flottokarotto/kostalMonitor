@@ -12,6 +12,7 @@ import {
 import { Activity, Zap } from 'lucide-react';
 import type { KsemPhasesResponse, LiveSnapshot } from '../api';
 import { fmtKWh, fmtNum, fmtPower, fmtTimeAxis, fmtTimestampFull } from '../format';
+import { useI18n } from '../i18n';
 import { PhasorDiagram } from './PhasorDiagram';
 
 interface KsemTabProps {
@@ -21,12 +22,13 @@ interface KsemTabProps {
 }
 
 export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
+  const { lang, t } = useI18n();
   const k = live.ksem;
   const pts = phases?.points ?? [];
   const cards = [
-    { label: 'Phase L1', data: k.l1, color: 'var(--phase-1)' },
-    { label: 'Phase L2', data: k.l2, color: 'var(--phase-2)' },
-    { label: 'Phase L3', data: k.l3, color: 'var(--phase-3)' },
+    { label: `${t.phase} L1`, data: k.l1, color: 'var(--phase-1)' },
+    { label: `${t.phase} L2`, data: k.l2, color: 'var(--phase-2)' },
+    { label: `${t.phase} L3`, data: k.l3, color: 'var(--phase-3)' },
   ];
 
   return (
@@ -49,8 +51,8 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
       <div className="panel-grid">
         <div className="col-12">
           <PhasorDiagram
-            title="Zeigerdiagramm Netz (KSEM)"
-            subtitle="4-Quadranten-Phasenwinkel aus P & Q je Außenleiter"
+            title={t.phasorKsemEmbeddedTitle}
+            subtitle={t.phasorKsemEmbeddedSub}
             connected={live.stats.ksem.connected}
             apparentVA={k.total_va}
             realW={k.total_power_w}
@@ -67,8 +69,8 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
 
         <div className="panel col-6">
           <div className="panel-header">
-            <h2 className="panel-title">Phasenleistung (L1 / L2 / L3)</h2>
-            <span className="panel-meta">{pts.length} Punkte</span>
+            <h2 className="panel-title">{t.phasePowerTitle}</h2>
+            <span className="panel-meta">{pts.length} {t.points}</span>
           </div>
           <div className="chart-box">
             <ResponsiveContainer width="100%" height="100%">
@@ -78,7 +80,7 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
                   dataKey="ts_ms"
                   type="number"
                   domain={['dataMin', 'dataMax']}
-                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs)}
+                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs, lang)}
                   stroke="#94a3b8"
                   fontSize={11}
                 />
@@ -86,7 +88,7 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
                 <ReferenceLine y={0} stroke="rgba(148,163,184,0.4)" />
                 <Tooltip
                   contentStyle={{ background: '#0f172a', border: '1px solid rgba(148,163,184,0.25)', borderRadius: 10, fontSize: 12 }}
-                  labelFormatter={(v) => fmtTimestampFull(Number(v))}
+                  labelFormatter={(v) => fmtTimestampFull(Number(v), lang)}
                   formatter={(v: unknown, n: string) => [typeof v === 'number' ? `${v.toFixed(1)} W` : String(v), n]}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -100,7 +102,7 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
 
         <div className="panel col-6">
           <div className="panel-header">
-            <h2 className="panel-title">Phasenspannungen (L-N)</h2>
+            <h2 className="panel-title">{t.phaseVoltageTitle}</h2>
             <span className="panel-meta">L-L Ø {fmtNum(k.voltage_ll_v, 1, 'V')}</span>
           </div>
           <div className="chart-box">
@@ -111,7 +113,7 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
                   dataKey="ts_ms"
                   type="number"
                   domain={['dataMin', 'dataMax']}
-                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs)}
+                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs, lang)}
                   stroke="#94a3b8"
                   fontSize={11}
                 />
@@ -119,7 +121,7 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
                 <ReferenceLine y={230} stroke="rgba(148,163,184,0.4)" strokeDasharray="4 4" />
                 <Tooltip
                   contentStyle={{ background: '#0f172a', border: '1px solid rgba(148,163,184,0.25)', borderRadius: 10, fontSize: 12 }}
-                  labelFormatter={(v) => fmtTimestampFull(Number(v))}
+                  labelFormatter={(v) => fmtTimestampFull(Number(v), lang)}
                   formatter={(v: unknown, n: string) => [typeof v === 'number' ? `${v.toFixed(1)} V` : String(v), n]}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -135,9 +137,9 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
           <div className="panel-header">
             <h2 className="panel-title">
               <Activity size={16} color="#10b981" />
-              Netzfrequenz (hochauflösend)
+              {t.gridFreqTitle}
             </h2>
-            <span className="panel-meta">Aktuell: {fmtNum(k.freq_hz, 3, 'Hz')}</span>
+            <span className="panel-meta">{t.currentLabel}: {fmtNum(k.freq_hz, 3, 'Hz')}</span>
           </div>
           <div className="chart-box compact">
             <ResponsiveContainer width="100%" height="100%">
@@ -147,7 +149,7 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
                   dataKey="ts_ms"
                   type="number"
                   domain={['dataMin', 'dataMax']}
-                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs)}
+                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs, lang)}
                   stroke="#94a3b8"
                   fontSize={11}
                 />
@@ -155,10 +157,10 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
                 <ReferenceLine y={50} stroke="rgba(16,185,129,0.5)" strokeDasharray="4 4" />
                 <Tooltip
                   contentStyle={{ background: '#0f172a', border: '1px solid rgba(148,163,184,0.25)', borderRadius: 10, fontSize: 12 }}
-                  labelFormatter={(v) => fmtTimestampFull(Number(v))}
-                  formatter={(v: unknown) => [typeof v === 'number' ? `${v.toFixed(3)} Hz` : String(v), 'Frequenz']}
+                  labelFormatter={(v) => fmtTimestampFull(Number(v), lang)}
+                  formatter={(v: unknown) => [typeof v === 'number' ? `${v.toFixed(3)} Hz` : String(v), t.frequency]}
                 />
-                <Line type="monotone" dataKey="freq_hz" name="Frequenz" stroke="#10b981" strokeWidth={2} dot={false} isAnimationActive={false} connectNulls />
+                <Line type="monotone" dataKey="freq_hz" name={t.frequency} stroke="#10b981" strokeWidth={2} dot={false} isAnimationActive={false} connectNulls />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -166,15 +168,15 @@ export function KsemTab({ live, phases, rangeMs }: KsemTabProps) {
 
         <div className="panel col-12">
           <div className="panel-header">
-            <h2 className="panel-title">Zählerstände &amp; Leistungsqualität</h2>
+            <h2 className="panel-title">{t.countersAndQuality}</h2>
           </div>
           <div className="kv-list">
-            <div className="kv-item"><div className="kv-label">Netzbezug gesamt</div><div className="kv-val">{fmtKWh(k.total_imp_wh, 2)}</div></div>
-            <div className="kv-item"><div className="kv-label">Netzeinspeisung gesamt</div><div className="kv-val">{fmtKWh(k.total_exp_wh, 2)}</div></div>
-            <div className="kv-item"><div className="kv-label">Wirkleistung gesamt</div><div className="kv-val">{fmtPower(k.total_power_w)}</div></div>
-            <div className="kv-item"><div className="kv-label">Scheinleistung</div><div className="kv-val">{fmtNum(k.total_va, 0, 'VA')}</div></div>
-            <div className="kv-item"><div className="kv-label">Blindleistung</div><div className="kv-val">{fmtNum(k.total_var, 0, 'var')}</div></div>
-            <div className="kv-item"><div className="kv-label">Leistungsfaktor (cos φ)</div><div className="kv-val">{fmtNum(k.total_pf, 3)}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.totalImport}</div><div className="kv-val">{fmtKWh(k.total_imp_wh, 2)}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.totalExport}</div><div className="kv-val">{fmtKWh(k.total_exp_wh, 2)}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.totalRealPower}</div><div className="kv-val">{fmtPower(k.total_power_w)}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.apparentPower}</div><div className="kv-val">{fmtNum(k.total_va, 0, 'VA')}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.reactivePower}</div><div className="kv-val">{fmtNum(k.total_var, 0, 'var')}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.powerFactorCosPhi}</div><div className="kv-val">{fmtNum(k.total_pf, 3)}</div></div>
           </div>
         </div>
       </div>

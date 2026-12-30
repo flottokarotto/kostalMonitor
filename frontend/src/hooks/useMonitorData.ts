@@ -49,7 +49,7 @@ export function useMonitorData(
         }
       } catch (e) {
         if (!cancelled) {
-          setError(e instanceof Error ? e.message : 'Verbindungsfehler');
+          setError(e instanceof Error ? e.message : 'Connection error');
         }
       }
     };
@@ -109,7 +109,7 @@ export function useMonitorData(
         await Promise.all(jobs);
       } catch (e) {
         if (!cancelled) {
-          setError(e instanceof Error ? e.message : 'Fehler beim Laden der Verlaufsdaten');
+          setError(e instanceof Error ? e.message : 'History request failed');
         }
       }
     };

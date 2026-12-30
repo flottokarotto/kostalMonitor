@@ -1,6 +1,7 @@
 import { Activity, BatteryCharging, Compass, Cpu, Gauge, LayoutDashboard, Sun, Zap } from 'lucide-react';
 import type { LiveSnapshot } from '../api';
 import { TIME_RANGES } from '../format';
+import { useI18n } from '../i18n';
 
 export type TabId = 'overview' | 'phasor' | 'inverter' | 'ksem' | 'battery' | 'system';
 
@@ -14,22 +15,6 @@ interface HeaderProps {
   onRangeChange: (ms: number) => void;
 }
 
-const REFRESH_OPTIONS = [
-  { label: '250ms', ms: 250 },
-  { label: '500ms', ms: 500 },
-  { label: '1s', ms: 1000 },
-  { label: 'Pause', ms: 0 },
-];
-
-const TABS: Array<{ id: TabId; label: string; Icon: typeof LayoutDashboard }> = [
-  { id: 'overview', label: 'Übersicht', Icon: LayoutDashboard },
-  { id: 'phasor', label: 'Phasor', Icon: Compass },
-  { id: 'inverter', label: 'Wechselrichter', Icon: Sun },
-  { id: 'ksem', label: 'KSEM / Netz', Icon: Zap },
-  { id: 'battery', label: 'Batterie', Icon: BatteryCharging },
-  { id: 'system', label: 'System & Export', Icon: Cpu },
-];
-
 export function Header({
   live,
   activeTab,
@@ -39,8 +24,25 @@ export function Header({
   rangeMs,
   onRangeChange,
 }: HeaderProps) {
+  const { lang, setLang, t } = useI18n();
   const inv = live?.stats.inverter;
   const ksem = live?.stats.ksem;
+
+  const refreshOptions = [
+    { label: '250ms', ms: 250 },
+    { label: '500ms', ms: 500 },
+    { label: '1s', ms: 1000 },
+    { label: t.pause, ms: 0 },
+  ];
+
+  const tabs: Array<{ id: TabId; label: string; Icon: typeof LayoutDashboard }> = [
+    { id: 'overview', label: t.tabOverview, Icon: LayoutDashboard },
+    { id: 'phasor', label: t.tabPhasor, Icon: Compass },
+    { id: 'inverter', label: t.tabInverter, Icon: Sun },
+    { id: 'ksem', label: t.tabKsem, Icon: Zap },
+    { id: 'battery', label: t.tabBattery, Icon: BatteryCharging },
+    { id: 'system', label: t.tabSystem, Icon: Cpu },
+  ];
 
   return (
     <>
@@ -56,28 +58,44 @@ export function Header({
 
         <div className="status-pills">
           {live?.simulate && (
-            <span className="pill sim">SIMULATION</span>
+            <span className="pill sim">{t.simulation}</span>
           )}
           <span className={`pill ${inv?.connected ? 'online' : 'offline'}`}>
             <span className="dot" />
-            WR: {inv?.connected ? `${inv.effective_hz.toFixed(1)} Hz · ${inv.last_rtt_ms.toFixed(0)} ms` : 'Offline'}
+            {t.invShort}: {inv?.connected ? `${inv.effective_hz.toFixed(1)} Hz · ${inv.last_rtt_ms.toFixed(0)} ms` : t.offline}
           </span>
           <span className={`pill ${ksem?.connected ? 'online' : 'offline'}`}>
             <span className="dot" />
-            KSEM: {ksem?.connected ? `${ksem.effective_hz.toFixed(1)} Hz · ${ksem.last_rtt_ms.toFixed(0)} ms` : 'Offline'}
+            {t.ksemShort}: {ksem?.connected ? `${ksem.effective_hz.toFixed(1)} Hz · ${ksem.last_rtt_ms.toFixed(0)} ms` : t.offline}
           </span>
           {live && (
             <span className="pill">
               <Gauge size={13} />
-              {live.derived.autarky_pct.toFixed(0)}% Autarkie
+              {live.derived.autarky_pct.toFixed(0)}% {t.autarky}
             </span>
           )}
+          <div className="seg" role="group" aria-label="Language">
+            <button
+              type="button"
+              className={`seg-btn ${lang === 'de' ? 'active' : ''}`}
+              onClick={() => setLang('de')}
+            >
+              DE
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${lang === 'en' ? 'active' : ''}`}
+              onClick={() => setLang('en')}
+            >
+              EN
+            </button>
+          </div>
         </div>
       </header>
 
       <div className="controls-bar">
-        <nav className="tabs" aria-label="Navigation">
-          {TABS.map(({ id, label, Icon }) => (
+        <nav className="tabs" aria-label={t.navAria}>
+          {tabs.map(({ id, label, Icon }) => (
             <button
               key={id}
               type="button"
@@ -91,7 +109,7 @@ export function Header({
         </nav>
 
         <div className="range-group">
-          <div className="seg" title="Zeitfenster für Diagramme">
+          <div className="seg" title={t.rangeTitle}>
             {TIME_RANGES.map((r) => (
               <button
                 key={r.id}
@@ -104,10 +122,10 @@ export function Header({
             ))}
           </div>
 
-          <div className="seg" title="Live-Aktualisierungsrate">
-            {REFRESH_OPTIONS.map((opt) => (
+          <div className="seg" title={t.refreshTitle}>
+            {refreshOptions.map((opt) => (
               <button
-                key={opt.label}
+                key={opt.ms}
                 type="button"
                 className={`seg-btn ${refreshMs === opt.ms ? 'active' : ''}`}
                 onClick={() => onRefreshChange(opt.ms)}

@@ -1,4 +1,5 @@
 import type { LiveSnapshot } from '../api';
+import { useI18n } from '../i18n';
 import { PhasorDiagram } from './PhasorDiagram';
 
 interface PhasorTabProps {
@@ -6,22 +7,23 @@ interface PhasorTabProps {
 }
 
 export function PhasorTab({ live }: PhasorTabProps) {
+  const { t } = useI18n();
   const k = live.ksem;
   const inv = live.inverter;
 
   return (
     <>
       <div className="panel" style={{ marginBottom: '1rem' }}>
-        <h2 className="panel-title">Dreiphasen-Zeigerdiagramme</h2>
+        <h2 className="panel-title">{t.phasorTitle}</h2>
         <div className="panel-meta" style={{ marginTop: '0.25rem' }}>
-          Rechtsdrehfeld (IEC): V1 = 0°, V2 = -120°, V3 = +120° · Stromzeiger I mit Phasenwinkel φ
+          {t.phasorSub}
         </div>
       </div>
 
       <div className="panel-grid">
         <div className="col-6">
           <PhasorDiagram
-            title="Netz (KSEM)"
+            title={t.phasorNetTitle}
             subtitle={`${live.meta.ksem.model || 'KSEM'} · ${live.stats.ksem.effective_hz.toFixed(1)} Hz`}
             connected={live.stats.ksem.connected}
             apparentVA={k.total_va}
@@ -60,7 +62,7 @@ export function PhasorTab({ live }: PhasorTabProps) {
 
         <div className="col-6">
           <PhasorDiagram
-            title="Wechselrichter (AC)"
+            title={t.phasorInvTitle}
             subtitle={`${live.meta.inverter.model || 'PLENTICORE'} · ${live.stats.inverter.effective_hz.toFixed(1)} Hz`}
             connected={live.stats.inverter.connected}
             apparentVA={inv.ac_va}

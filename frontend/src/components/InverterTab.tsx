@@ -11,6 +11,7 @@ import {
 import { Sun, Thermometer } from 'lucide-react';
 import type { LiveSnapshot, MpptHistoryResponse } from '../api';
 import { fmtKWh, fmtNum, fmtPower, fmtTimeAxis, fmtTimestampFull, inverterStateLabel } from '../format';
+import { useI18n } from '../i18n';
 import { PhasorDiagram } from './PhasorDiagram';
 
 interface InverterTabProps {
@@ -22,9 +23,9 @@ interface InverterTabProps {
 const STRING_COLORS = ['#f59e0b', '#38bdf8', '#a78bfa', '#34d399'];
 
 export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
+  const { lang, t } = useI18n();
   const inv = live.inverter;
 
-  // Merge per-string series by timestamp
   const stringIds = Object.keys(mpptHistory?.strings ?? {}).sort();
   const mergedMap = new Map<number, Record<string, number | null>>();
   for (const sid of stringIds) {
@@ -44,7 +45,7 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
       <section className="kpi-grid">
         <div className="kpi-card" style={{ ['--accent' as string]: 'var(--solar)' }}>
           <div className="kpi-head">
-            <span>DC-Eingangsleistung</span>
+            <span>{t.dcInputPower}</span>
             <Sun size={16} color="var(--solar)" />
           </div>
           <div className="kpi-value">{fmtPower(inv.dc_power_w)}</div>
@@ -54,7 +55,7 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
         </div>
 
         <div className="kpi-card" style={{ ['--accent' as string]: '#38bdf8' }}>
-          <div className="kpi-head"><span>AC-Ausgangsleistung</span></div>
+          <div className="kpi-head"><span>{t.acOutputPower}</span></div>
           <div className="kpi-value">{fmtPower(inv.ac_power_w)}</div>
           <div className="kpi-sub">
             {fmtNum(inv.ac_freq_hz, 3, 'Hz')} · cos φ {fmtNum(inv.ac_pf, 3)}
@@ -62,18 +63,18 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
         </div>
 
         <div className="kpi-card" style={{ ['--accent' as string]: '#34d399' }}>
-          <div className="kpi-head"><span>Wirkungsgrad &amp; Status</span></div>
+          <div className="kpi-head"><span>{t.efficiencyAndState}</span></div>
           <div className="kpi-value">{fmtNum(live.derived.efficiency_pct, 1, '%')}</div>
-          <div className="kpi-sub">{inverterStateLabel(inv.op_state)}</div>
+          <div className="kpi-sub">{inverterStateLabel(inv.op_state, lang)}</div>
         </div>
 
         <div className="kpi-card" style={{ ['--accent' as string]: '#fb7185' }}>
           <div className="kpi-head">
-            <span>Temperatur</span>
+            <span>{t.temperature}</span>
             <Thermometer size={16} color="#fb7185" />
           </div>
           <div className="kpi-value">{fmtNum(inv.cabinet_temp_c, 1, '°C')}</div>
-          <div className="kpi-sub">Kühlkörper: {fmtNum(inv.heatsink_temp_c, 1, '°C')}</div>
+          <div className="kpi-sub">{t.heatsink}: {fmtNum(inv.heatsink_temp_c, 1, '°C')}</div>
         </div>
       </section>
 
@@ -86,7 +87,7 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
           >
             <div className="kpi-head">
               <span>MPPT String {s.id}</span>
-              <span className="badge ok">Aktiv</span>
+              <span className="badge ok">{t.active}</span>
             </div>
             <div className="kpi-value">{fmtPower(s.power_w)}</div>
             <div className="kpi-sub">
@@ -99,8 +100,8 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
       <div className="panel-grid">
         <div className="panel col-6">
           <div className="panel-header">
-            <h2 className="panel-title">MPPT-Leistung pro String</h2>
-            <span className="panel-meta">{mergedData.length} Punkte</span>
+            <h2 className="panel-title">{t.mpptPowerPerString}</h2>
+            <span className="panel-meta">{mergedData.length} {t.points}</span>
           </div>
           <div className="chart-box">
             <ResponsiveContainer width="100%" height="100%">
@@ -110,14 +111,14 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
                   dataKey="ts_ms"
                   type="number"
                   domain={['dataMin', 'dataMax']}
-                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs)}
+                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs, lang)}
                   stroke="#94a3b8"
                   fontSize={11}
                 />
                 <YAxis stroke="#94a3b8" fontSize={11} tickFormatter={(v) => `${v} W`} />
                 <Tooltip
                   contentStyle={{ background: '#0f172a', border: '1px solid rgba(148,163,184,0.25)', borderRadius: 10, fontSize: 12 }}
-                  labelFormatter={(v) => fmtTimestampFull(Number(v))}
+                  labelFormatter={(v) => fmtTimestampFull(Number(v), lang)}
                   formatter={(v: unknown, n: string) => [typeof v === 'number' ? `${v.toFixed(1)} W` : String(v), n]}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -141,7 +142,7 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
 
         <div className="panel col-6">
           <div className="panel-header">
-            <h2 className="panel-title">MPPT-Spannung pro String</h2>
+            <h2 className="panel-title">{t.mpptVoltagePerString}</h2>
             <span className="panel-meta">V (DC)</span>
           </div>
           <div className="chart-box">
@@ -152,14 +153,14 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
                   dataKey="ts_ms"
                   type="number"
                   domain={['dataMin', 'dataMax']}
-                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs)}
+                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs, lang)}
                   stroke="#94a3b8"
                   fontSize={11}
                 />
                 <YAxis stroke="#94a3b8" fontSize={11} domain={['auto', 'auto']} tickFormatter={(v) => `${v} V`} />
                 <Tooltip
                   contentStyle={{ background: '#0f172a', border: '1px solid rgba(148,163,184,0.25)', borderRadius: 10, fontSize: 12 }}
-                  labelFormatter={(v) => fmtTimestampFull(Number(v))}
+                  labelFormatter={(v) => fmtTimestampFull(Number(v), lang)}
                   formatter={(v: unknown, n: string) => [typeof v === 'number' ? `${v.toFixed(1)} V` : String(v), n]}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -183,8 +184,8 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
 
         <div className="col-12">
           <PhasorDiagram
-            title="Zeigerdiagramm Wechselrichter (AC)"
-            subtitle="Spannungs- & Stromzeiger aus SunSpec Model 103"
+            title={t.phasorInvEmbeddedTitle}
+            subtitle={t.phasorInvEmbeddedSub}
             connected={live.stats.inverter.connected}
             apparentVA={inv.ac_va}
             realW={inv.ac_power_w}
@@ -201,15 +202,15 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
 
         <div className="panel col-12">
           <div className="panel-header">
-            <h2 className="panel-title">AC-Messwerte &amp; Energiezähler</h2>
+            <h2 className="panel-title">{t.acMeasurementsTitle}</h2>
           </div>
           <div className="kv-list">
-            <div className="kv-item"><div className="kv-label">L1 Spannung / Strom</div><div className="kv-val">{fmtNum(inv.ac_voltage_l1_v, 1, 'V')} / {fmtNum(inv.ac_current_l1_a, 2, 'A')}</div></div>
-            <div className="kv-item"><div className="kv-label">L2 Spannung / Strom</div><div className="kv-val">{fmtNum(inv.ac_voltage_l2_v, 1, 'V')} / {fmtNum(inv.ac_current_l2_a, 2, 'A')}</div></div>
-            <div className="kv-item"><div className="kv-label">L3 Spannung / Strom</div><div className="kv-val">{fmtNum(inv.ac_voltage_l3_v, 1, 'V')} / {fmtNum(inv.ac_current_l3_a, 2, 'A')}</div></div>
-            <div className="kv-item"><div className="kv-label">Scheinleistung</div><div className="kv-val">{fmtNum(inv.ac_va, 0, 'VA')}</div></div>
-            <div className="kv-item"><div className="kv-label">Blindleistung</div><div className="kv-val">{fmtNum(inv.ac_var, 0, 'var')}</div></div>
-            <div className="kv-item"><div className="kv-label">Gesamtenergie (AC)</div><div className="kv-val">{fmtKWh(inv.ac_energy_wh, 1)}</div></div>
+            <div className="kv-item"><div className="kv-label">L1 {t.voltageCurrent}</div><div className="kv-val">{fmtNum(inv.ac_voltage_l1_v, 1, 'V')} / {fmtNum(inv.ac_current_l1_a, 2, 'A')}</div></div>
+            <div className="kv-item"><div className="kv-label">L2 {t.voltageCurrent}</div><div className="kv-val">{fmtNum(inv.ac_voltage_l2_v, 1, 'V')} / {fmtNum(inv.ac_current_l2_a, 2, 'A')}</div></div>
+            <div className="kv-item"><div className="kv-label">L3 {t.voltageCurrent}</div><div className="kv-val">{fmtNum(inv.ac_voltage_l3_v, 1, 'V')} / {fmtNum(inv.ac_current_l3_a, 2, 'A')}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.apparentPower}</div><div className="kv-val">{fmtNum(inv.ac_va, 0, 'VA')}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.reactivePower}</div><div className="kv-val">{fmtNum(inv.ac_var, 0, 'var')}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.totalEnergyAc}</div><div className="kv-val">{fmtKWh(inv.ac_energy_wh, 1)}</div></div>
           </div>
         </div>
       </div>

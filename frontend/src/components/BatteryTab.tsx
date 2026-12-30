@@ -14,6 +14,7 @@ import {
 import { AlertTriangle, BatteryCharging } from 'lucide-react';
 import type { HistoryResponse, LiveSnapshot } from '../api';
 import { batteryStateLabel, fmtNum, fmtPower, fmtTimeAxis, fmtTimestampFull } from '../format';
+import { useI18n } from '../i18n';
 
 interface BatteryTabProps {
   live: LiveSnapshot;
@@ -22,6 +23,7 @@ interface BatteryTabProps {
 }
 
 export function BatteryTab({ live, history, rangeMs }: BatteryTabProps) {
+  const { lang, t } = useI18n();
   const b = live.inverter.battery;
   const pts = history?.points ?? [];
   const socClamped = Math.max(0, Math.min(100, b.soc_pct));
@@ -33,9 +35,9 @@ export function BatteryTab({ live, history, rangeMs }: BatteryTabProps) {
   if (!live.inverter.has_storage) {
     return (
       <div className="panel">
-        <h2 className="panel-title">Kein Batteriespeicher erkannt</h2>
+        <h2 className="panel-title">{t.noBatteryTitle}</h2>
         <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-          Der verbundene Wechselrichter meldet kein SunSpec-Speichermodell (Model 124 / 802).
+          {t.noBatteryDesc}
         </p>
       </div>
     );
@@ -46,7 +48,7 @@ export function BatteryTab({ live, history, rangeMs }: BatteryTabProps) {
       {b.alarm && (
         <div className="error-banner" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <AlertTriangle size={16} />
-          Aktiver Batterie-Alarm im Wechselrichter (Model 802)!
+          {t.batteryAlarmBanner}
         </div>
       )}
 
@@ -55,10 +57,10 @@ export function BatteryTab({ live, history, rangeMs }: BatteryTabProps) {
           <div className="panel-header" style={{ width: '100%' }}>
             <h2 className="panel-title">
               <BatteryCharging size={16} color="var(--battery)" />
-              Ladezustand (SOC)
+              {t.socTitle}
             </h2>
             <span className={`badge ${b.alarm ? 'err' : 'ok'}`}>
-              {batteryStateLabel(b.status)}
+              {batteryStateLabel(b.status, lang)}
             </span>
           </div>
           <svg width="160" height="160" viewBox="0 0 160 160">
@@ -79,30 +81,30 @@ export function BatteryTab({ live, history, rangeMs }: BatteryTabProps) {
               {socClamped.toFixed(1)}%
             </text>
             <text x="80" y="100" textAnchor="middle" fill="#94a3b8" fontSize="12">
-              {b.power_w > 15 ? `+${fmtPower(b.power_w)}` : b.power_w < -15 ? fmtPower(b.power_w) : 'Standby'}
+              {b.power_w > 15 ? `+${fmtPower(b.power_w)}` : b.power_w < -15 ? fmtPower(b.power_w) : t.standby}
             </text>
           </svg>
         </div>
 
         <div className="panel col-8">
           <div className="panel-header">
-            <h2 className="panel-title">Batterie-Kennwerte (Model 124 / 802)</h2>
+            <h2 className="panel-title">{t.batteryMetricsTitle}</h2>
           </div>
           <div className="kv-list">
-            <div className="kv-item"><div className="kv-label">Leistung (+Lädt / -Entlädt)</div><div className="kv-val">{fmtPower(b.power_w)}</div></div>
-            <div className="kv-item"><div className="kv-label">Spannung</div><div className="kv-val">{fmtNum(b.voltage_v, 1, 'V')}</div></div>
-            <div className="kv-item"><div className="kv-label">Strom</div><div className="kv-val">{fmtNum(b.current_a, 2, 'A')}</div></div>
-            <div className="kv-item"><div className="kv-label">SOH (Gesundheit)</div><div className="kv-val">{fmtNum(b.soh_pct, 1, '%')}</div></div>
-            <div className="kv-item"><div className="kv-label">Ladezyklen</div><div className="kv-val">{b.cycles}</div></div>
-            <div className="kv-item"><div className="kv-label">Zellspannung Min</div><div className="kv-val">{fmtNum(b.cell_v_min, 3, 'V')}</div></div>
-            <div className="kv-item"><div className="kv-label">Zellspannung Ø</div><div className="kv-val">{fmtNum(b.cell_v_avg, 3, 'V')}</div></div>
-            <div className="kv-item"><div className="kv-label">Zellspannung Max</div><div className="kv-val">{fmtNum(b.cell_v_max, 3, 'V')}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.batteryPowerLabel}</div><div className="kv-val">{fmtPower(b.power_w)}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.voltage}</div><div className="kv-val">{fmtNum(b.voltage_v, 1, 'V')}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.current}</div><div className="kv-val">{fmtNum(b.current_a, 2, 'A')}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.sohLabel}</div><div className="kv-val">{fmtNum(b.soh_pct, 1, '%')}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.cyclesLabel}</div><div className="kv-val">{b.cycles}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.cellVMin}</div><div className="kv-val">{fmtNum(b.cell_v_min, 3, 'V')}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.cellVAvg}</div><div className="kv-val">{fmtNum(b.cell_v_avg, 3, 'V')}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.cellVMax}</div><div className="kv-val">{fmtNum(b.cell_v_max, 3, 'V')}</div></div>
           </div>
         </div>
 
         <div className="panel col-6">
           <div className="panel-header">
-            <h2 className="panel-title">SOC-Verlauf (%)</h2>
+            <h2 className="panel-title">{t.socTimelineTitle}</h2>
           </div>
           <div className="chart-box">
             <ResponsiveContainer width="100%" height="100%">
@@ -112,14 +114,14 @@ export function BatteryTab({ live, history, rangeMs }: BatteryTabProps) {
                   dataKey="ts_ms"
                   type="number"
                   domain={['dataMin', 'dataMax']}
-                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs)}
+                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs, lang)}
                   stroke="#94a3b8"
                   fontSize={11}
                 />
                 <YAxis stroke="#94a3b8" fontSize={11} domain={[0, 100]} tickFormatter={(v) => `${v}%`} />
                 <Tooltip
                   contentStyle={{ background: '#0f172a', border: '1px solid rgba(148,163,184,0.25)', borderRadius: 10, fontSize: 12 }}
-                  labelFormatter={(v) => fmtTimestampFull(Number(v))}
+                  labelFormatter={(v) => fmtTimestampFull(Number(v), lang)}
                   formatter={(v: unknown) => [typeof v === 'number' ? `${v.toFixed(1)} %` : String(v), 'SOC']}
                 />
                 <Area type="monotone" dataKey="bat_soc" name="SOC" stroke="#06b6d4" fill="rgba(6,182,212,0.2)" strokeWidth={2} isAnimationActive={false} connectNulls />
@@ -130,7 +132,7 @@ export function BatteryTab({ live, history, rangeMs }: BatteryTabProps) {
 
         <div className="panel col-6">
           <div className="panel-header">
-            <h2 className="panel-title">Lade-/Entladeleistung (W)</h2>
+            <h2 className="panel-title">{t.batPowerTimelineTitle}</h2>
           </div>
           <div className="chart-box">
             <ResponsiveContainer width="100%" height="100%">
@@ -140,7 +142,7 @@ export function BatteryTab({ live, history, rangeMs }: BatteryTabProps) {
                   dataKey="ts_ms"
                   type="number"
                   domain={['dataMin', 'dataMax']}
-                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs)}
+                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs, lang)}
                   stroke="#94a3b8"
                   fontSize={11}
                 />
@@ -148,11 +150,11 @@ export function BatteryTab({ live, history, rangeMs }: BatteryTabProps) {
                 <ReferenceLine y={0} stroke="rgba(148,163,184,0.45)" />
                 <Tooltip
                   contentStyle={{ background: '#0f172a', border: '1px solid rgba(148,163,184,0.25)', borderRadius: 10, fontSize: 12 }}
-                  labelFormatter={(v) => fmtTimestampFull(Number(v))}
-                  formatter={(v: unknown) => [typeof v === 'number' ? `${v.toFixed(1)} W` : String(v), 'Leistung']}
+                  labelFormatter={(v) => fmtTimestampFull(Number(v), lang)}
+                  formatter={(v: unknown) => [typeof v === 'number' ? `${v.toFixed(1)} W` : String(v), t.batteryChargeLegend]}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Line type="monotone" dataKey="bat_w" name="Batterie (+Lädt)" stroke="#22d3ee" strokeWidth={2} dot={false} isAnimationActive={false} connectNulls />
+                <Line type="monotone" dataKey="bat_w" name={t.batteryChargeLegend} stroke="#22d3ee" strokeWidth={2} dot={false} isAnimationActive={false} connectNulls />
               </LineChart>
             </ResponsiveContainer>
           </div>

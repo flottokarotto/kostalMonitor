@@ -15,6 +15,7 @@ import {
 import { BatteryCharging, Home, Sun, TrendingUp, Zap } from 'lucide-react';
 import type { EnergySummaryResponse, HistoryResponse, LiveSnapshot } from '../api';
 import { fmtNum, fmtPower, fmtTimeAxis, fmtTimestampFull } from '../format';
+import { useI18n } from '../i18n';
 import { EnergyFlow } from './EnergyFlow';
 
 interface OverviewTabProps {
@@ -25,6 +26,7 @@ interface OverviewTabProps {
 }
 
 export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps) {
+  const { lang, t } = useI18n();
   const [showEnvelope, setShowEnvelope] = useState(false);
 
   const gridW = live.derived.grid_power_w;
@@ -33,17 +35,14 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
   const todayStr = new Date().toISOString().slice(0, 10);
   const todayRow = energy?.days.find((d) => d.date === todayStr) ?? energy?.days[energy.days.length - 1];
 
-  const chartData = (history?.points ?? []).map((p) => ({
-    ...p,
-    pv_range: p.pv_min_w !== null && p.pv_max_w !== null ? [p.pv_min_w, p.pv_max_w] : undefined,
-  }));
+  const chartData = (history?.points ?? []).map((p) => ({ ...p }));
 
   return (
     <>
       <section className="kpi-grid">
         <div className="kpi-card" style={{ ['--accent' as string]: 'var(--solar)' }}>
           <div className="kpi-head">
-            <span>PV-Leistung</span>
+            <span>{t.pvPower}</span>
             <Sun size={16} color="var(--solar)" />
           </div>
           <div className="kpi-value" style={{ color: '#fcd34d' }}>
@@ -56,20 +55,20 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
 
         <div className="kpi-card" style={{ ['--accent' as string]: 'var(--home)' }}>
           <div className="kpi-head">
-            <span>Hausverbrauch</span>
+            <span>{t.homeConsumption}</span>
             <Home size={16} color="var(--home)" />
           </div>
           <div className="kpi-value" style={{ color: '#c7d2fe' }}>
             {fmtPower(live.derived.home_consumption_w)}
           </div>
           <div className="kpi-sub">
-            Autarkie {fmtNum(live.derived.autarky_pct, 1, '%')} · Eigenverbrauch {fmtNum(live.derived.self_consumption_pct, 1, '%')}
+            {t.autarky} {fmtNum(live.derived.autarky_pct, 1, '%')} · {t.selfConsumption} {fmtNum(live.derived.self_consumption_pct, 1, '%')}
           </div>
         </div>
 
         <div className="kpi-card" style={{ ['--accent' as string]: gridImport ? 'var(--grid-import)' : 'var(--grid-export)' }}>
           <div className="kpi-head">
-            <span>{gridImport ? 'Netzbezug' : 'Netzeinspeisung'}</span>
+            <span>{gridImport ? t.gridImport : t.gridExport}</span>
             <Zap size={16} color={gridImport ? 'var(--grid-import)' : 'var(--grid-export)'} />
           </div>
           <div className="kpi-value" style={{ color: gridImport ? '#fca5a5' : '#6ee7b7' }}>
@@ -82,7 +81,7 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
 
         <div className="kpi-card" style={{ ['--accent' as string]: 'var(--battery)' }}>
           <div className="kpi-head">
-            <span>Batteriespeicher</span>
+            <span>{t.batteryStorage}</span>
             <BatteryCharging size={16} color="var(--battery)" />
           </div>
           <div className="kpi-value" style={{ color: '#67e8f9' }}>
@@ -90,21 +89,21 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
           </div>
           <div className="kpi-sub">
             {live.inverter.has_storage
-              ? `${batW > 15 ? 'Lädt' : batW < -15 ? 'Entlädt' : 'Standby'} · ${fmtPower(Math.abs(batW))}`
-              : 'Kein Speicher erkannt'}
+              ? `${batW > 15 ? t.charging : batW < -15 ? t.discharging : t.standby} · ${fmtPower(Math.abs(batW))}`
+              : t.noBatteryDetected}
           </div>
         </div>
 
         <div className="kpi-card" style={{ ['--accent' as string]: '#34d399' }}>
           <div className="kpi-head">
-            <span>Tagesertrag</span>
+            <span>{t.dailyYield}</span>
             <TrendingUp size={16} color="#34d399" />
           </div>
           <div className="kpi-value">
             {todayRow ? `${todayRow.yield_kwh.toFixed(2)} kWh` : '—'}
           </div>
           <div className="kpi-sub">
-            Gesamt: {energy ? `${energy.totals.yield_kwh.toFixed(1)} kWh` : '—'}
+            {t.total}: {energy ? `${energy.totals.yield_kwh.toFixed(1)} kWh` : '—'}
           </div>
         </div>
       </section>
@@ -112,9 +111,9 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
       <div className="panel-grid">
         <div className="panel col-12">
           <div className="panel-header">
-            <h2 className="panel-title">Live-Energiefluss</h2>
+            <h2 className="panel-title">{t.liveEnergyFlow}</h2>
             <span className="panel-meta">
-              Stand: {fmtTimestampFull(live.now_ms)}
+              {t.asOf}: {fmtTimestampFull(live.now_ms, lang)}
             </span>
           </div>
           <EnergyFlow live={live} />
@@ -122,19 +121,19 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
 
         <div className="panel col-12">
           <div className="panel-header">
-            <h2 className="panel-title">Leistungsverlauf (hochauflösend)</h2>
+            <h2 className="panel-title">{t.powerTimelineTitle}</h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
               <button
                 type="button"
                 className={`toggle-chip ${showEnvelope ? 'active' : ''}`}
                 onClick={() => setShowEnvelope((v) => !v)}
               >
-                Min/Max Hüllkurve
+                {t.minMaxEnvelope}
               </button>
               <span className="panel-meta">
                 {history
-                  ? `${history.points.length} Punkte · Bucket ${history.bucket_ms} ms`
-                  : 'Lade Daten...'}
+                  ? `${history.points.length} ${t.points} · ${t.bucket} ${history.bucket_ms} ms`
+                  : t.loadingData}
               </span>
             </div>
           </div>
@@ -146,7 +145,7 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
                   dataKey="ts_ms"
                   type="number"
                   domain={['dataMin', 'dataMax']}
-                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs)}
+                  tickFormatter={(v) => fmtTimeAxis(Number(v), rangeMs, lang)}
                   stroke="#94a3b8"
                   fontSize={11}
                 />
@@ -162,7 +161,7 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
                     borderRadius: 10,
                     fontSize: 12,
                   }}
-                  labelFormatter={(v) => fmtTimestampFull(Number(v))}
+                  labelFormatter={(v) => fmtTimestampFull(Number(v), lang)}
                   formatter={(value: unknown, name: string) => [
                     typeof value === 'number' ? `${value.toFixed(1)} W` : String(value),
                     name,
@@ -172,7 +171,7 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
                 <Area
                   type="monotone"
                   dataKey="pv_w"
-                  name="PV (DC)"
+                  name={t.pvDc}
                   stroke="#f59e0b"
                   fill="rgba(245,158,11,0.18)"
                   strokeWidth={2}
@@ -182,7 +181,7 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
                 <Area
                   type="monotone"
                   dataKey="home_w"
-                  name="Haus"
+                  name={t.home}
                   stroke="#818cf8"
                   fill="rgba(129,140,248,0.14)"
                   strokeWidth={2}
@@ -192,7 +191,7 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
                 <Line
                   type="monotone"
                   dataKey="grid_w"
-                  name="Netz (+Bezug / -Einsp.)"
+                  name={t.gridLegend}
                   stroke="#10b981"
                   strokeWidth={2}
                   dot={false}
@@ -202,7 +201,7 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
                 <Line
                   type="monotone"
                   dataKey="bat_w"
-                  name="Batterie (+Lädt)"
+                  name={t.batteryChargeLegend}
                   stroke="#06b6d4"
                   strokeWidth={1.8}
                   dot={false}
@@ -214,7 +213,7 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
                     <Line
                       type="monotone"
                       dataKey="pv_max_w"
-                      name="PV Max"
+                      name={t.pvMax}
                       stroke="rgba(251,191,36,0.55)"
                       strokeDasharray="4 4"
                       dot={false}
@@ -224,7 +223,7 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
                     <Line
                       type="monotone"
                       dataKey="pv_min_w"
-                      name="PV Min"
+                      name={t.pvMin}
                       stroke="rgba(217,119,6,0.55)"
                       strokeDasharray="4 4"
                       dot={false}
@@ -240,9 +239,9 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
 
         <div className="panel col-12">
           <div className="panel-header">
-            <h2 className="panel-title">Tages-Energiebilanz (letzte 30 Tage)</h2>
+            <h2 className="panel-title">{t.dailyBalanceTitle}</h2>
             <span className="panel-meta">
-              {energy ? `${energy.days.length} Tage erfasst` : '—'}
+              {energy ? `${energy.days.length} ${t.daysRecorded}` : '—'}
             </span>
           </div>
           <div className="chart-box compact">
@@ -264,9 +263,9 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
                   ]}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="yield_kwh" name="PV-Ertrag" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="export_kwh" name="Einspeisung" fill="#10b981" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="import_kwh" name="Netzbezug" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="yield_kwh" name={t.pvYield} fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="export_kwh" name={t.exportLabel} fill="#10b981" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="import_kwh" name={t.importLabel} fill="#ef4444" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>

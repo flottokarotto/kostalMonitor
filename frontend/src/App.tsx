@@ -7,8 +7,10 @@ import { OverviewTab } from './components/OverviewTab';
 import { PhasorTab } from './components/PhasorTab';
 import { SystemTab } from './components/SystemTab';
 import { useMonitorData } from './hooks/useMonitorData';
+import { useI18n } from './i18n';
 
 export function App() {
+  const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [refreshMs, setRefreshMs] = useState<number>(500);
   const [rangeMs, setRangeMs] = useState<number>(60_000);
@@ -29,14 +31,14 @@ export function App() {
 
       {data.error && (
         <div className="error-banner">
-          Verbindungsproblem: {data.error}
+          {t.connIssue}: {data.error}
         </div>
       )}
 
       {!data.live ? (
         <div className="panel" style={{ textAlign: 'center', padding: '2.5rem' }}>
           <div style={{ color: 'var(--text-muted)', fontSize: '0.95rem' }}>
-            Verbinde mit KostalMonitor Backend (<code>/api/live</code>)...
+            {t.connectingBackend} (<code>/api/live</code>)...
           </div>
         </div>
       ) : (

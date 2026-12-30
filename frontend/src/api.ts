@@ -235,7 +235,7 @@ export interface SystemStatusResponse {
 async function fetchJSON<T>(url: string): Promise<T> {
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status} für ${url}`);
+    throw new Error(`HTTP ${res.status} (${url})`);
   }
   return (await res.json()) as T;
 }

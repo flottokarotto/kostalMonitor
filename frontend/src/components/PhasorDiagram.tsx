@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { useI18n } from '../i18n';
 
 export interface PhasorPhaseInput {
   label: '1' | '2' | '3';
@@ -21,9 +22,9 @@ interface PhasorDiagramProps {
   phases: [PhasorPhaseInput, PhasorPhaseInput, PhasorPhaseInput];
 }
 
-const V_FULL_SCALE = 260; // V L-N (230 V ≈ 88% of outer ring)
+const V_FULL_SCALE = 260;
 const I_SCALE_STEPS = [2, 5, 10, 16, 25, 40, 63, 100];
-const REF_ANGLES_DEG: [number, number, number] = [0, -120, 120]; // IEC positive sequence, CCW
+const REF_ANGLES_DEG: [number, number, number] = [0, -120, 120];
 
 function pickCurrentScale(maxI: number): number {
   const target = Math.max(0.5, maxI * 1.12);
@@ -43,16 +44,6 @@ function normalizeDeg(deg: number): number {
   while (d > 180) d -= 360;
   while (d <= -180) d += 360;
   return d;
-}
-
-function fmtAngleTag(phiDeg: number, powerW: number | undefined, currentA: number): string {
-  if (Math.abs(currentA) < 0.02) return '—';
-  const dir = powerW !== undefined && powerW < -5 ? ' Einsp.' : '';
-  if (Math.abs(phiDeg) < 2 || Math.abs(Math.abs(phiDeg) - 180) < 2) {
-    return `${phiDeg.toFixed(1)}°${dir}`;
-  }
-  const kind = Math.sin((phiDeg * Math.PI) / 180) > 0 ? 'ind.' : 'kap.';
-  return `${phiDeg.toFixed(1)}° ${kind}${dir}`;
 }
 
 function fmtKW(w: number): string {
@@ -78,6 +69,7 @@ export function PhasorDiagram({
   frequencyHz,
   phases,
 }: PhasorDiagramProps) {
+  const { t } = useI18n();
   const uid = useId().replace(/:/g, '');
   const vMarkerId = `ph-v-${uid}`;
   const iMarkerId = `ph-i-${uid}`;
@@ -91,6 +83,16 @@ export function PhasorDiagram({
   const gridColor = 'rgba(148, 163, 184, 0.2)';
   const ringStrong = 'rgba(148, 163, 184, 0.35)';
   const axisLabelColor = '#64748b';
+
+  const fmtAngleTag = (phiDeg: number, powerW: number | undefined, currentA: number): string => {
+    if (Math.abs(currentA) < 0.02) return '—';
+    const dir = powerW !== undefined && powerW < -5 ? ` ${t.exportShort}` : '';
+    if (Math.abs(phiDeg) < 2 || Math.abs(Math.abs(phiDeg) - 180) < 2) {
+      return `${phiDeg.toFixed(1)}°${dir}`;
+    }
+    const kind = Math.sin((phiDeg * Math.PI) / 180) > 0 ? t.inductive : t.capacitive;
+    return `${phiDeg.toFixed(1)}° ${kind}${dir}`;
+  };
 
   const maxI = Math.max(...phases.map((p) => Math.abs(p.currentA)), 0);
   const iScale = pickCurrentScale(maxI);
@@ -110,7 +112,6 @@ export function PhasorDiagram({
     }
 
     phiDeg = normalizeDeg(phiDeg);
-    // Positive Q (inductive lagging) -> current lags clockwise behind V (alpha_I = theta_V - phi)
     const alphaI = thetaV - phiDeg;
 
     const vLen = Math.min(1.06, Math.max(0, p.voltageV / V_FULL_SCALE)) * outerR;
@@ -127,7 +128,6 @@ export function PhasorDiagram({
     const vLabelR = Math.max(vLen, outerR * 0.55) + 15;
     const iLabelR = Math.max(iLen, outerR * 0.36) + 16;
 
-    // Slight nudge if V and I arrows nearly overlap
     const deltaAngle = Math.abs(normalizeDeg(thetaV - alphaI));
     const nudgeRad = deltaAngle < 14 ? (14 * Math.PI) / 180 : 0;
 
@@ -153,13 +153,11 @@ export function PhasorDiagram({
   const v23 = lineToLine(phases[1].voltageV, phases[2].voltageV);
   const v31 = lineToLine(phases[2].voltageV, phases[0].voltageV);
 
-  // Small phase-angle arc for L1 between V1 (0°) and I1
   const l1 = computed[0];
   const arcR = 38;
   const showL1Arc = l1.iLen > 12 && Math.abs(l1.phiDeg) > 1.5 && Math.abs(l1.phiDeg) < 178.5;
   const arcEndX = cx + arcR * Math.cos((l1.alphaI * Math.PI) / 180);
   const arcEndY = cy - arcR * Math.sin((l1.alphaI * Math.PI) / 180);
-  // In SVG screen coords (y down): clockwise sweep (1) corresponds to decreasing CCW angle (positive phi)
   const sweepFlag = l1.phiDeg > 0 ? 1 : 0;
 
   return (
@@ -170,7 +168,7 @@ export function PhasorDiagram({
           {subtitle && <div className="phasor-sub">{subtitle}</div>}
         </div>
         <span className={`badge ${connected ? 'ok' : 'err'}`}>
-          {connected ? 'Verbunden' : 'Offline'}
+          {connected ? t.connected : t.offline}
         </span>
       </div>
 
@@ -180,7 +178,7 @@ export function PhasorDiagram({
             className="phasor-svg"
             viewBox="0 0 320 320"
             role="img"
-            aria-label={`Zeigerdiagramm ${title}`}
+            aria-label={`${t.phasorAria} ${title}`}
           >
             <defs>
               <marker
@@ -207,12 +205,10 @@ export function PhasorDiagram({
               </marker>
             </defs>
 
-            {/* Concentric reference rings */}
             <circle cx={cx} cy={cy} r={outerR} fill="none" stroke={ringStrong} strokeWidth="1.2" />
             <circle cx={cx} cy={cy} r={outerR * 0.667} fill="none" stroke={gridColor} strokeWidth="1" strokeDasharray="3 3" />
             <circle cx={cx} cy={cy} r={outerR * 0.333} fill="none" stroke={gridColor} strokeWidth="1" strokeDasharray="3 3" />
 
-            {/* 30° radial guide lines */}
             {[0, 30, 60, 90, 120, 150].map((deg) => {
               const rad = (deg * Math.PI) / 180;
               const dx = outerR * Math.cos(rad);
@@ -231,13 +227,11 @@ export function PhasorDiagram({
               );
             })}
 
-            {/* Cardinal angle ticks */}
             <text x={cx + outerR + 6} y={cy - 5} fontSize="9" fill={axisLabelColor}>0°</text>
             <text x={cx} y={cy - outerR - 6} fontSize="9" textAnchor="middle" fill={axisLabelColor}>90°</text>
             <text x={cx - outerR - 6} y={cy - 5} fontSize="9" textAnchor="end" fill={axisLabelColor}>180°</text>
             <text x={cx} y={cy + outerR + 12} fontSize="9" textAnchor="middle" fill={axisLabelColor}>-90°</text>
 
-            {/* L1 phase-shift arc */}
             {showL1Arc && (
               <path
                 d={`M ${cx + arcR} ${cy} A ${arcR} ${arcR} 0 0 ${sweepFlag} ${arcEndX} ${arcEndY}`}
@@ -249,7 +243,6 @@ export function PhasorDiagram({
               />
             )}
 
-            {/* Voltage vectors (V1, V2, V3) */}
             {computed.map((p) => (
               p.vLen > 2 && (
                 <g key={`v-${p.label}`}>
@@ -277,7 +270,6 @@ export function PhasorDiagram({
               )
             ))}
 
-            {/* Current vectors (I1, I2, I3) */}
             {computed.map((p) => (
               p.iLen > 2 && (
                 <g key={`i-${p.label}`}>
@@ -308,33 +300,33 @@ export function PhasorDiagram({
             <circle cx={cx} cy={cy} r="3.2" fill="#f1f5f9" />
           </svg>
           <div className="phasor-legend">
-            <span><i style={{ background: vColor }} /> U-Skala: {V_FULL_SCALE} V</span>
-            <span><i style={{ background: iColor }} /> I-Skala: {iScale} A</span>
+            <span><i style={{ background: vColor }} /> {t.uScale}: {V_FULL_SCALE} V</span>
+            <span><i style={{ background: iColor }} /> {t.iScale}: {iScale} A</span>
           </div>
         </div>
 
         <div className="phasor-table">
-          <div className="phasor-row"><span>Scheinleistung:</span><strong>{fmtKVA(apparentVA)}</strong></div>
-          <div className="phasor-row"><span>Wirkleistung:</span><strong>{fmtKW(realW)}</strong></div>
-          <div className="phasor-row"><span>Blindleistung:</span><strong>{fmtKVAR(reactiveVAR)}</strong></div>
-          <div className="phasor-row"><span>Leistungsfaktor:</span><strong>{powerFactor.toFixed(3)}</strong></div>
-          <div className="phasor-row phasor-sep"><span>Frequenz:</span><strong>{frequencyHz.toFixed(2)} Hz</strong></div>
+          <div className="phasor-row"><span>{t.apparentPower}:</span><strong>{fmtKVA(apparentVA)}</strong></div>
+          <div className="phasor-row"><span>{t.realPower}:</span><strong>{fmtKW(realW)}</strong></div>
+          <div className="phasor-row"><span>{t.reactivePower}:</span><strong>{fmtKVAR(reactiveVAR)}</strong></div>
+          <div className="phasor-row"><span>{t.powerFactor}:</span><strong>{powerFactor.toFixed(3)}</strong></div>
+          <div className="phasor-row phasor-sep"><span>{t.frequency}:</span><strong>{frequencyHz.toFixed(2)} Hz</strong></div>
 
-          <div className="phasor-row"><span>Spannung L1–L2:</span><strong>{v12.toFixed(0)} V</strong></div>
-          <div className="phasor-row"><span>Spannung L2–L3:</span><strong>{v23.toFixed(0)} V</strong></div>
-          <div className="phasor-row phasor-sep"><span>Spannung L3–L1:</span><strong>{v31.toFixed(0)} V</strong></div>
+          <div className="phasor-row"><span>{t.voltage} L1–L2:</span><strong>{v12.toFixed(0)} V</strong></div>
+          <div className="phasor-row"><span>{t.voltage} L2–L3:</span><strong>{v23.toFixed(0)} V</strong></div>
+          <div className="phasor-row phasor-sep"><span>{t.voltage} L3–L1:</span><strong>{v31.toFixed(0)} V</strong></div>
 
-          <div className="phasor-row"><span>Spannung L1–N:</span><strong>{phases[0].voltageV.toFixed(1)} V</strong></div>
-          <div className="phasor-row"><span>Spannung L2–N:</span><strong>{phases[1].voltageV.toFixed(1)} V</strong></div>
-          <div className="phasor-row phasor-sep"><span>Spannung L3–N:</span><strong>{phases[2].voltageV.toFixed(1)} V</strong></div>
+          <div className="phasor-row"><span>{t.voltage} L1–N:</span><strong>{phases[0].voltageV.toFixed(1)} V</strong></div>
+          <div className="phasor-row"><span>{t.voltage} L2–N:</span><strong>{phases[1].voltageV.toFixed(1)} V</strong></div>
+          <div className="phasor-row phasor-sep"><span>{t.voltage} L3–N:</span><strong>{phases[2].voltageV.toFixed(1)} V</strong></div>
 
-          <div className="phasor-row"><span>Strom L1:</span><strong>{phases[0].currentA.toFixed(2)} A</strong></div>
-          <div className="phasor-row"><span>Strom L2:</span><strong>{phases[1].currentA.toFixed(2)} A</strong></div>
-          <div className="phasor-row phasor-sep"><span>Strom L3:</span><strong>{phases[2].currentA.toFixed(2)} A</strong></div>
+          <div className="phasor-row"><span>{t.current} L1:</span><strong>{phases[0].currentA.toFixed(2)} A</strong></div>
+          <div className="phasor-row"><span>{t.current} L2:</span><strong>{phases[1].currentA.toFixed(2)} A</strong></div>
+          <div className="phasor-row phasor-sep"><span>{t.current} L3:</span><strong>{phases[2].currentA.toFixed(2)} A</strong></div>
 
-          <div className="phasor-row"><span>Winkel φ (L1):</span><strong>{fmtAngleTag(computed[0].phiDeg, phases[0].powerW, phases[0].currentA)}</strong></div>
-          <div className="phasor-row"><span>Winkel φ (L2):</span><strong>{fmtAngleTag(computed[1].phiDeg, phases[1].powerW, phases[1].currentA)}</strong></div>
-          <div className="phasor-row"><span>Winkel φ (L3):</span><strong>{fmtAngleTag(computed[2].phiDeg, phases[2].powerW, phases[2].currentA)}</strong></div>
+          <div className="phasor-row"><span>{t.angle} φ (L1):</span><strong>{fmtAngleTag(computed[0].phiDeg, phases[0].powerW, phases[0].currentA)}</strong></div>
+          <div className="phasor-row"><span>{t.angle} φ (L2):</span><strong>{fmtAngleTag(computed[1].phiDeg, phases[1].powerW, phases[1].currentA)}</strong></div>
+          <div className="phasor-row"><span>{t.angle} φ (L3):</span><strong>{fmtAngleTag(computed[2].phiDeg, phases[2].powerW, phases[2].currentA)}</strong></div>
         </div>
       </div>
     </div>

@@ -1,3 +1,5 @@
+import type { Lang } from './i18n';
+
 export function fmtPower(watts: number | null | undefined, digits = 0): string {
   if (watts === null || watts === undefined || !Number.isFinite(watts)) return '—';
   const abs = Math.abs(watts);
@@ -30,23 +32,25 @@ export function fmtBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-export function fmtTimeAxis(tsMs: number, rangeMs: number): string {
+export function fmtTimeAxis(tsMs: number, rangeMs: number, lang: Lang = 'de'): string {
+  const loc = lang === 'de' ? 'de-DE' : 'en-GB';
   const d = new Date(tsMs);
   if (rangeMs <= 5 * 60 * 1000) {
     const ms = Math.floor((tsMs % 1000) / 100);
-    return `${d.toLocaleTimeString('de-DE', { hour12: false })}.${ms}`;
+    return `${d.toLocaleTimeString(loc, { hour12: false })}.${ms}`;
   }
   if (rangeMs <= 24 * 60 * 60 * 1000) {
-    return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', hour12: false });
+    return d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit', hour12: false });
   }
-  return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+  return d.toLocaleDateString(loc, { day: '2-digit', month: '2-digit' });
 }
 
-export function fmtTimestampFull(tsMs: number): string {
+export function fmtTimestampFull(tsMs: number, lang: Lang = 'de'): string {
   if (!tsMs || tsMs <= 0) return '—';
+  const loc = lang === 'de' ? 'de-DE' : 'en-GB';
   const d = new Date(tsMs);
   const ms = String(tsMs % 1000).padStart(3, '0');
-  return `${d.toLocaleString('de-DE', { hour12: false })}.${ms}`;
+  return `${d.toLocaleString(loc, { hour12: false })}.${ms}`;
 }
 
 export function fmtUptime(startMs: number, nowMs: number): string {
@@ -62,7 +66,20 @@ export function fmtUptime(startMs: number, nowMs: number): string {
   return `${sec}s`;
 }
 
-export function inverterStateLabel(code: number): string {
+export function inverterStateLabel(code: number, lang: Lang = 'de'): string {
+  if (lang === 'en') {
+    switch (code) {
+      case 1: return 'Off';
+      case 2: return 'Sleeping';
+      case 3: return 'Starting';
+      case 4: return 'Running (MPPT)';
+      case 5: return 'Throttled';
+      case 6: return 'Shutting down';
+      case 7: return 'Fault';
+      case 8: return 'Standby';
+      default: return `Unknown (${code})`;
+    }
+  }
   switch (code) {
     case 1: return 'Aus';
     case 2: return 'Ruhemodus';
@@ -76,7 +93,19 @@ export function inverterStateLabel(code: number): string {
   }
 }
 
-export function batteryStateLabel(code: number): string {
+export function batteryStateLabel(code: number, lang: Lang = 'de'): string {
+  if (lang === 'en') {
+    switch (code) {
+      case 0: return 'Off';
+      case 1: return 'Empty';
+      case 2: return 'Discharging';
+      case 3: return 'Charging';
+      case 4: return 'Full';
+      case 5: return 'Holding';
+      case 6: return 'Testing';
+      default: return `State ${code}`;
+    }
+  }
   switch (code) {
     case 0: return 'Aus';
     case 1: return 'Leer';
