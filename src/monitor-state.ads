@@ -30,9 +30,9 @@ package Monitor.State is
          KSEM_Meta  : out Device_Metadata;
          KSEM_Dirty : out Boolean);
 
-      --  Sample updates (stores latest + enqueues for SQLite writer)
-      procedure Push_Inverter (Sample : Inverter_Sample);
-      procedure Push_KSEM (Sample : KSEM_Sample);
+      --  Sample updates (stores latest + optionally enqueues for SQLite writer)
+      procedure Push_Inverter (Sample : Inverter_Sample; Persist : Boolean := True);
+      procedure Push_KSEM (Sample : KSEM_Sample; Persist : Boolean := True);
 
       --  Poller status updates
       procedure Set_Inverter_Stats (Stats : Poller_Stats);

@@ -15,6 +15,7 @@ with Ada_Modbus.Energy.SunSpec;
 with Ada_Modbus.Energy.SunSpec.Common;
 with Ada_Modbus.Energy.SunSpec.Meter;
 
+with Monitor.Filter;
 with Monitor.State;
 with Monitor.Time;
 
@@ -285,9 +286,12 @@ package body Monitor.Modbus_KSEM is
       Stats    : Poller_Stats;
       Backoff  : Natural := 1000;
       Next_At  : Ada.Real_Time.Time;
-      Win_T0   : Integer_64 := 0;
-      Win_Cnt  : Natural := 0;
-      St       : Status;
+      Win_T0         : Integer_64 := 0;
+      Win_Cnt        : Natural := 0;
+      Filter         : Monitor.Filter.KSEM_PT1;
+      First_Persist  : Boolean := True;
+      Last_Persist_M : Integer_64 := 0;
+      St             : Status;
    begin
       accept Start;
       Stats.Enabled := True;
@@ -324,15 +328,21 @@ package body Monitor.Modbus_KSEM is
                   Monitor.State.Live_State.Set_KSEM_Meta (Info.Meta);
                   Monitor.State.Live_State.Set_KSEM_Stats (Stats);
 
-                  Next_At := Clock;
-                  Win_T0  := Monitor.Time.Monotonic_Ms;
-                  Win_Cnt := 0;
+                  Next_At       := Clock;
+                  Win_T0        := Monitor.Time.Monotonic_Ms;
+                  Win_Cnt       := 0;
+                  First_Persist := True;
+                  Monitor.Filter.Reset (Filter);
 
                   while not Monitor.State.Live_State.Is_Shutdown loop
                      declare
-                        S : KSEM_Sample;
+                        S        : KSEM_Sample;
+                        Filtered : KSEM_Sample;
+                        Now_M    : Integer_64;
+                        Persist  : Boolean;
                      begin
                         if Poll_Once (Ctx, Unit, Info, S, St) then
+                           Now_M := Monitor.Time.Monotonic_Ms;
                            Stats.Total_Polls  := Stats.Total_Polls + 1;
                            Stats.Last_Poll_Ms := S.Ts_Ms;
                            Stats.Last_RTT_Ms  := S.RTT_Ms;
@@ -340,8 +350,7 @@ package body Monitor.Modbus_KSEM is
                            Win_Cnt := Win_Cnt + 1;
 
                            declare
-                              Now_M : constant Integer_64 := Monitor.Time.Monotonic_Ms;
-                              Dt    : constant Integer_64 := Now_M - Win_T0;
+                              Dt : constant Integer_64 := Now_M - Win_T0;
                            begin
                               if Dt >= 1000 then
                                  Stats.Effective_Hz := Float (Win_Cnt) * 1000.0 / Float (Dt);
@@ -350,7 +359,24 @@ package body Monitor.Modbus_KSEM is
                               end if;
                            end;
 
-                           Monitor.State.Live_State.Push_KSEM (S);
+                           Monitor.Filter.Update (Filter, S, Now_M, Filter_Tau_Ms, Filtered);
+
+                           Persist := First_Persist
+                             or else DB_Interval_Ms <= Interval_Ms
+                             or else (Now_M - Last_Persist_M) >= Integer_64 (DB_Interval_Ms);
+                           if Persist then
+                              if First_Persist or else DB_Interval_Ms <= Interval_Ms then
+                                 Last_Persist_M := Now_M;
+                                 First_Persist  := False;
+                              else
+                                 Last_Persist_M := Last_Persist_M + Integer_64 (DB_Interval_Ms);
+                                 if (Now_M - Last_Persist_M) >= Integer_64 (DB_Interval_Ms) then
+                                    Last_Persist_M := Now_M;
+                                 end if;
+                              end if;
+                           end if;
+
+                           Monitor.State.Live_State.Push_KSEM (Filtered, Persist => Persist);
                            Monitor.State.Live_State.Set_KSEM_Stats (Stats);
                         else
                            Stats.Connected   := False;

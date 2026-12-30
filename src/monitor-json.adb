@@ -285,7 +285,11 @@ package body Monitor.JSON is
      (Snap           : Live_Snapshot;
       DB             : DB_Stats;
       Inv_Int_Ms     : Positive;
+      Inv_DB_Int_Ms  : Positive;
+      Inv_Tau_Ms     : Natural;
       KSEM_Int_Ms    : Positive;
+      KSEM_DB_Int_Ms : Positive;
+      KSEM_Tau_Ms    : Natural;
       DB_Path        : String;
       Retention_Days : Natural;
       Max_Samples    : Natural) return Unbounded_String
@@ -300,7 +304,11 @@ package body Monitor.JSON is
       Set_Field (Root, "simulate", Snap.Simulate);
 
       Set_Field (Cfg_Obj, "inverter_interval_ms", Integer (Inv_Int_Ms));
+      Set_Field (Cfg_Obj, "inverter_db_interval_ms", Integer (Inv_DB_Int_Ms));
+      Set_Field (Cfg_Obj, "inverter_filter_tau_ms", Integer (Inv_Tau_Ms));
       Set_Field (Cfg_Obj, "ksem_interval_ms", Integer (KSEM_Int_Ms));
+      Set_Field (Cfg_Obj, "ksem_db_interval_ms", Integer (KSEM_DB_Int_Ms));
+      Set_Field (Cfg_Obj, "ksem_filter_tau_ms", Integer (KSEM_Tau_Ms));
       Set_Field (Cfg_Obj, "db_path", DB_Path);
       Set_Field (Cfg_Obj, "retention_days", Integer (Retention_Days));
       Set_Field (Cfg_Obj, "max_samples", Integer (Max_Samples));

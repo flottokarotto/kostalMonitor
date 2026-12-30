@@ -14,10 +14,12 @@ package Monitor.Modbus_KSEM is
    end record;
 
    task type Poller_Task
-     (Host_Access : access constant String;
-      Port        : Natural;
-      Unit_Id     : Natural;
-      Interval_Ms : Positive)
+     (Host_Access    : access constant String;
+      Port           : Natural;
+      Unit_Id        : Natural;
+      Interval_Ms    : Positive;
+      DB_Interval_Ms : Positive;
+      Filter_Tau_Ms  : Natural)
    is
       entry Start;
    end Poller_Task;

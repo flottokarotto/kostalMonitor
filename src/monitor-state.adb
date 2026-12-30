@@ -69,34 +69,38 @@ package body Monitor.State is
       -- Push_Inverter --
       -------------------
 
-      procedure Push_Inverter (Sample : Inverter_Sample) is
+      procedure Push_Inverter (Sample : Inverter_Sample; Persist : Boolean := True) is
       begin
          Latest_Inv := Sample;
-         if Inv_Count = Queue_Capacity then
-            Inv_Tail    := Inv_Tail + 1;
-            Inv_Count   := Inv_Count - 1;
-            Inv_Dropped := Inv_Dropped + 1;
+         if Persist then
+            if Inv_Count = Queue_Capacity then
+               Inv_Tail    := Inv_Tail + 1;
+               Inv_Count   := Inv_Count - 1;
+               Inv_Dropped := Inv_Dropped + 1;
+            end if;
+            Inv_Buf (Inv_Head) := Sample;
+            Inv_Head           := Inv_Head + 1;
+            Inv_Count          := Inv_Count + 1;
          end if;
-         Inv_Buf (Inv_Head) := Sample;
-         Inv_Head           := Inv_Head + 1;
-         Inv_Count          := Inv_Count + 1;
       end Push_Inverter;
 
       ---------------
       -- Push_KSEM --
       ---------------
 
-      procedure Push_KSEM (Sample : KSEM_Sample) is
+      procedure Push_KSEM (Sample : KSEM_Sample; Persist : Boolean := True) is
       begin
          Latest_KSEM := Sample;
-         if KSEM_Count = Queue_Capacity then
-            KSEM_Tail    := KSEM_Tail + 1;
-            KSEM_Count   := KSEM_Count - 1;
-            KSEM_Dropped := KSEM_Dropped + 1;
+         if Persist then
+            if KSEM_Count = Queue_Capacity then
+               KSEM_Tail    := KSEM_Tail + 1;
+               KSEM_Count   := KSEM_Count - 1;
+               KSEM_Dropped := KSEM_Dropped + 1;
+            end if;
+            KSEM_Buf (KSEM_Head) := Sample;
+            KSEM_Head            := KSEM_Head + 1;
+            KSEM_Count           := KSEM_Count + 1;
          end if;
-         KSEM_Buf (KSEM_Head) := Sample;
-         KSEM_Head            := KSEM_Head + 1;
-         KSEM_Count           := KSEM_Count + 1;
       end Push_KSEM;
 
       ------------------------

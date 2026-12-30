@@ -17,15 +17,19 @@ package Monitor.Config is
    Sim_KSEM_Unit     : constant Natural := 1;
 
    type App_Config is record
-      Inverter_Host        : Unbounded_String;
-      Inverter_Port        : Natural := 1502;
-      Inverter_Unit        : Natural := 71;
-      Inverter_Interval_Ms : Positive := 500;
+      Inverter_Host           : Unbounded_String;
+      Inverter_Port           : Natural := 1502;
+      Inverter_Unit           : Natural := 71;
+      Inverter_Interval_Ms    : Positive := 1000;
+      Inverter_DB_Interval_Ms : Positive := 5000;
+      Inverter_Filter_Tau_Ms  : Natural  := 5000;
 
-      KSEM_Host            : Unbounded_String;
-      KSEM_Port            : Natural := 502;
-      KSEM_Unit            : Natural := 1;
-      KSEM_Interval_Ms     : Positive := 250;
+      KSEM_Host               : Unbounded_String;
+      KSEM_Port               : Natural := 502;
+      KSEM_Unit               : Natural := 1;
+      KSEM_Interval_Ms        : Positive := 200;
+      KSEM_DB_Interval_Ms     : Positive := 2000;
+      KSEM_Filter_Tau_Ms      : Natural  := 2000;
 
       DB_Path              : Unbounded_String := To_Unbounded_String ("kostal_monitor.db");
       Flush_Interval_Ms    : Positive := 1000;

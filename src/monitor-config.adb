@@ -65,6 +65,10 @@ package body Monitor.Config is
          Cfg.Inverter_Unit := Parse_Natural (V, K);
       elsif K = "inverter_interval_ms" or else K = "inverter-interval-ms" then
          Cfg.Inverter_Interval_Ms := Clamp_Interval (Parse_Positive (V, K));
+      elsif K = "inverter_db_interval_ms" or else K = "inverter-db-interval-ms" then
+         Cfg.Inverter_DB_Interval_Ms := Clamp_Interval (Parse_Positive (V, K));
+      elsif K = "inverter_filter_tau_ms" or else K = "inverter-filter-tau-ms" then
+         Cfg.Inverter_Filter_Tau_Ms := Parse_Natural (V, K);
       elsif K = "ksem_host" or else K = "ksem-host" then
          Cfg.KSEM_Host := To_Unbounded_String (V);
       elsif K = "ksem_port" or else K = "ksem-port" then
@@ -73,6 +77,10 @@ package body Monitor.Config is
          Cfg.KSEM_Unit := Parse_Natural (V, K);
       elsif K = "ksem_interval_ms" or else K = "ksem-interval-ms" then
          Cfg.KSEM_Interval_Ms := Clamp_Interval (Parse_Positive (V, K));
+      elsif K = "ksem_db_interval_ms" or else K = "ksem-db-interval-ms" then
+         Cfg.KSEM_DB_Interval_Ms := Clamp_Interval (Parse_Positive (V, K));
+      elsif K = "ksem_filter_tau_ms" or else K = "ksem-filter-tau-ms" then
+         Cfg.KSEM_Filter_Tau_Ms := Parse_Natural (V, K);
       elsif K = "db_path" or else K = "db" then
          Cfg.DB_Path := To_Unbounded_String (V);
       elsif K = "flush_interval_ms" or else K = "flush-ms" then
@@ -193,6 +201,10 @@ package body Monitor.Config is
                Cfg.Inverter_Unit := Parse_Natural (Next_Arg (Arg), Arg);
             elsif Arg = "--inverter-interval-ms" then
                Cfg.Inverter_Interval_Ms := Clamp_Interval (Parse_Positive (Next_Arg (Arg), Arg));
+            elsif Arg = "--inverter-db-interval-ms" then
+               Cfg.Inverter_DB_Interval_Ms := Clamp_Interval (Parse_Positive (Next_Arg (Arg), Arg));
+            elsif Arg = "--inverter-filter-tau-ms" then
+               Cfg.Inverter_Filter_Tau_Ms := Parse_Natural (Next_Arg (Arg), Arg);
             elsif Arg = "--ksem-host" then
                Cfg.KSEM_Host := To_Unbounded_String (Next_Arg (Arg));
             elsif Arg = "--ksem-port" then
@@ -201,6 +213,10 @@ package body Monitor.Config is
                Cfg.KSEM_Unit := Parse_Natural (Next_Arg (Arg), Arg);
             elsif Arg = "--ksem-interval-ms" then
                Cfg.KSEM_Interval_Ms := Clamp_Interval (Parse_Positive (Next_Arg (Arg), Arg));
+            elsif Arg = "--ksem-db-interval-ms" then
+               Cfg.KSEM_DB_Interval_Ms := Clamp_Interval (Parse_Positive (Next_Arg (Arg), Arg));
+            elsif Arg = "--ksem-filter-tau-ms" then
+               Cfg.KSEM_Filter_Tau_Ms := Parse_Natural (Next_Arg (Arg), Arg);
             elsif Arg = "--db" then
                Cfg.DB_Path := To_Unbounded_String (Next_Arg (Arg));
             elsif Arg = "--flush-ms" then
@@ -255,11 +271,15 @@ package body Monitor.Config is
       Put_Line ("  --inverter-host <ip>         Kostal inverter host/IP (empty = disabled)");
       Put_Line ("  --inverter-port <port>       Modbus TCP port (default: 1502)");
       Put_Line ("  --inverter-unit <id>         SunSpec unit ID (default: 71)");
-      Put_Line ("  --inverter-interval-ms <ms>  Poll interval >= 100 ms (default: 500)");
-      Put_Line ("  --ksem-host <ip>             KSEM host/IP (empty = disabled)");
-      Put_Line ("  --ksem-port <port>           Modbus TCP port (default: 502)");
-      Put_Line ("  --ksem-unit <id>             SunSpec unit ID (default: 1)");
-      Put_Line ("  --ksem-interval-ms <ms>      Poll interval >= 100 ms (default: 250)");
+      Put_Line ("  --inverter-interval-ms <ms>     Poll interval >= 100 ms (default: 1000)");
+      Put_Line ("  --inverter-db-interval-ms <ms>  DB write interval after decimation (default: 5000)");
+      Put_Line ("  --inverter-filter-tau-ms <ms>   PT1 time constant tau in ms (0 = off, default: 5000)");
+      Put_Line ("  --ksem-host <ip>                KSEM host/IP (empty = disabled)");
+      Put_Line ("  --ksem-port <port>              Modbus TCP port (default: 502)");
+      Put_Line ("  --ksem-unit <id>                SunSpec unit ID (default: 1)");
+      Put_Line ("  --ksem-interval-ms <ms>         Poll interval >= 100 ms (default: 200)");
+      Put_Line ("  --ksem-db-interval-ms <ms>      DB write interval after decimation (default: 2000)");
+      Put_Line ("  --ksem-filter-tau-ms <ms>       PT1 time constant tau in ms (0 = off, default: 2000)");
       Put_Line ("  --db <path>                  SQLite database path (default: kostal_monitor.db)");
       Put_Line ("  --flush-ms <ms>              SQLite batch flush interval (default: 1000)");
       Put_Line ("  --retention-days <days>      Delete rows older than N days (0 = unlimited)");

@@ -170,7 +170,9 @@ begin
          Put_Line ("Inverter:  " & To_String (Cfg.Inverter_Host)
                    & ":" & Cfg.Inverter_Port'Image
                    & " (unit" & Cfg.Inverter_Unit'Image
-                   & "," & Cfg.Inverter_Interval_Ms'Image & " ms)");
+                   & ", poll" & Cfg.Inverter_Interval_Ms'Image & " ms"
+                   & " -> db" & Cfg.Inverter_DB_Interval_Ms'Image & " ms"
+                   & ", PT1 tau" & Cfg.Inverter_Filter_Tau_Ms'Image & " ms)");
       else
          Put_Line ("Inverter:  disabled");
       end if;
@@ -179,7 +181,9 @@ begin
          Put_Line ("KSEM:      " & To_String (Cfg.KSEM_Host)
                    & ":" & Cfg.KSEM_Port'Image
                    & " (unit" & Cfg.KSEM_Unit'Image
-                   & "," & Cfg.KSEM_Interval_Ms'Image & " ms)");
+                   & ", poll" & Cfg.KSEM_Interval_Ms'Image & " ms"
+                   & " -> db" & Cfg.KSEM_DB_Interval_Ms'Image & " ms"
+                   & ", PT1 tau" & Cfg.KSEM_Filter_Tau_Ms'Image & " ms)");
       else
          Put_Line ("KSEM:      disabled");
       end if;
@@ -201,20 +205,24 @@ begin
          if Inv_Enabled then
             Inv_Host_Ptr := new String'(To_String (Cfg.Inverter_Host));
             Inv_Poller := new Monitor.Modbus_Kostal.Poller_Task
-              (Host_Access => Inv_Host_Ptr,
-               Port        => Cfg.Inverter_Port,
-               Unit_Id     => Cfg.Inverter_Unit,
-               Interval_Ms => Cfg.Inverter_Interval_Ms);
+              (Host_Access    => Inv_Host_Ptr,
+               Port           => Cfg.Inverter_Port,
+               Unit_Id        => Cfg.Inverter_Unit,
+               Interval_Ms    => Cfg.Inverter_Interval_Ms,
+               DB_Interval_Ms => Cfg.Inverter_DB_Interval_Ms,
+               Filter_Tau_Ms  => Cfg.Inverter_Filter_Tau_Ms);
             Inv_Poller.Start;
          end if;
 
          if KSEM_Enabled then
             KSEM_Host_Ptr := new String'(To_String (Cfg.KSEM_Host));
             KSEM_Poller := new Monitor.Modbus_KSEM.Poller_Task
-              (Host_Access => KSEM_Host_Ptr,
-               Port        => Cfg.KSEM_Port,
-               Unit_Id     => Cfg.KSEM_Unit,
-               Interval_Ms => Cfg.KSEM_Interval_Ms);
+              (Host_Access    => KSEM_Host_Ptr,
+               Port           => Cfg.KSEM_Port,
+               Unit_Id        => Cfg.KSEM_Unit,
+               Interval_Ms    => Cfg.KSEM_Interval_Ms,
+               DB_Interval_Ms => Cfg.KSEM_DB_Interval_Ms,
+               Filter_Tau_Ms  => Cfg.KSEM_Filter_Tau_Ms);
             KSEM_Poller.Start;
          end if;
 

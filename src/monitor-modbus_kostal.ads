@@ -21,10 +21,12 @@ package Monitor.Modbus_Kostal is
 
    --  Run one discovery + poll session for unit testing or standalone use
    task type Poller_Task
-     (Host_Access : access constant String;
-      Port        : Natural;
-      Unit_Id     : Natural;
-      Interval_Ms : Positive)
+     (Host_Access    : access constant String;
+      Port           : Natural;
+      Unit_Id        : Natural;
+      Interval_Ms    : Positive;
+      DB_Interval_Ms : Positive;
+      Filter_Tau_Ms  : Natural)
    is
       entry Start;
    end Poller_Task;

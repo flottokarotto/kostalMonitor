@@ -38,7 +38,11 @@ package Monitor.JSON is
      (Snap           : Live_Snapshot;
       DB             : DB_Stats;
       Inv_Int_Ms     : Positive;
+      Inv_DB_Int_Ms  : Positive;
+      Inv_Tau_Ms     : Natural;
       KSEM_Int_Ms    : Positive;
+      KSEM_DB_Int_Ms : Positive;
+      KSEM_Tau_Ms    : Natural;
       DB_Path        : String;
       Retention_Days : Natural;
       Max_Samples    : Natural) return Unbounded_String;

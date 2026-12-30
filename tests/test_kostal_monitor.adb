@@ -2,6 +2,8 @@
 --  Copyright (c) 2026 Florian Fischer
 --  SPDX-License-Identifier: MIT
 
+with Ada.Numerics;
+with Ada.Numerics.Long_Elementary_Functions;
 with Ada.Directories;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
@@ -11,6 +13,7 @@ with Interfaces;            use Interfaces;
 with Ada_JSON;
 with Ada_Modbus;
 with Monitor.Database;
+with Monitor.Filter;
 with Monitor.JSON;
 with Monitor.Modbus_Kostal;
 with Monitor.Modbus_KSEM;
@@ -295,6 +298,169 @@ procedure Test_Kostal_Monitor is
       Cleanup_DB;
    end Test_Database_Overflow;
 
+   procedure Test_PT1_Filter is
+      Inv_F : Monitor.Filter.Inverter_PT1;
+      K_F   : Monitor.Filter.KSEM_PT1;
+      Raw_I : Inverter_Sample;
+      Out_I : Inverter_Sample;
+      Raw_K : KSEM_Sample;
+      Out_K : KSEM_Sample;
+   begin
+      Put_Line ("--- ZOH PT1 Anti-Aliasing Filter Tests ---");
+
+      --  1. Tau = 0 bypasses completely
+      Raw_I := (AC_Power_W      => 1234.5,
+                AC_Voltage_L1_V => 230.0,
+                AC_Frequency_Hz => 50.0,
+                AC_Energy_Wh    => 50_000_000.0,
+                Op_State        => 4,
+                Valid           => True,
+                others          => <>);
+      Monitor.Filter.Update (Inv_F, Raw_I, 0, Tau_Ms => 0, Filtered => Out_I);
+      Raw_I.AC_Power_W := 2500.0;
+      Monitor.Filter.Update (Inv_F, Raw_I, 200, Tau_Ms => 0, Filtered => Out_I);
+      Assert (abs (Out_I.AC_Power_W - 2500.0) < 0.001,
+              "PT1 tau=0 bypasses inverter sample unchanged");
+
+      --  2. Cold-start snaps immediately to first valid sample
+      Monitor.Filter.Reset (Inv_F);
+      Raw_I := (AC_Power_W      => 0.0,
+                AC_Voltage_L1_V => 230.0,
+                AC_Frequency_Hz => 50.0,
+                AC_Energy_Wh    => 50_000_000.0,
+                Op_State        => 4,
+                Has_Storage     => True,
+                Bat_Cycles      => 42,
+                Bat_SOC_Pct     => 55.0,
+                MPPT_Count      => 1,
+                MPPT_Strings    => [1 => (1, 500.0, 2.0, 1000.0, 4, True), others => <>],
+                RTT_Ms          => 15.0,
+                Valid           => True,
+                others          => <>);
+      Monitor.Filter.Update (Inv_F, Raw_I, 1000, Tau_Ms => 2000, Filtered => Out_I);
+      Assert (abs (Out_I.AC_Voltage_L1_V - 230.0) < 0.001
+              and then abs (Out_I.AC_Frequency_Hz - 50.0) < 0.001,
+              "PT1 cold-start initializes directly without zero ramp");
+
+      --  3. Step response at dt = tau and dt = 5*tau
+      Raw_I.AC_Power_W   := 1000.0;
+      Raw_I.AC_Energy_Wh := 50_001_000.0;
+      Raw_I.Op_State     := 6;
+      Raw_I.Bat_Cycles   := 43;
+      Raw_I.RTT_Ms       := 22.0;
+      Raw_I.MPPT_Strings (1).Power_W := 2000.0;
+      Monitor.Filter.Update (Inv_F, Raw_I, 3000, Tau_Ms => 2000, Filtered => Out_I);
+      declare
+         Expected_1Tau : constant Float :=
+           Float (1000.0 * (1.0 - Ada.Numerics.Long_Elementary_Functions.Exp (-1.0)));
+      begin
+         Assert (abs (Out_I.AC_Power_W - Expected_1Tau) < 0.1,
+                 "PT1 step response at dt=tau hits ~632.12 W");
+      end;
+
+      --  5. Counters and discrete fields pass through raw
+      Assert (abs (Out_I.AC_Energy_Wh - 50_001_000.0) < 0.001
+              and then Out_I.Op_State = 6
+              and then Out_I.Bat_Cycles = 43
+              and then abs (Out_I.RTT_Ms - 22.0) < 0.001,
+              "PT1 passes energy counter, op_state, bat_cycles, and rtt_ms raw");
+
+      --  MPPT power also filtered
+      declare
+         Expected_MPPT : constant Float :=
+           Float (1000.0 + 1000.0 * (1.0 - Ada.Numerics.Long_Elementary_Functions.Exp (-1.0)));
+      begin
+         Assert (abs (Out_I.MPPT_Strings (1).Power_W - Expected_MPPT) < 0.1,
+                 "PT1 filters MPPT string power");
+      end;
+
+      Monitor.Filter.Update (Inv_F, Raw_I, 11_000, Tau_Ms => 2000, Filtered => Out_I);
+      declare
+         Expected_5Tau : constant Float :=
+           Float (1000.0 * (1.0 - Ada.Numerics.Long_Elementary_Functions.Exp (-5.0)));
+      begin
+         Assert (abs (Out_I.AC_Power_W - Expected_5Tau) < 0.1,
+                 "PT1 step response at dt=5*tau hits ~993.26 W");
+      end;
+
+      --  4. Exact ZOH time-step invariance: 10 x 200 ms == 1 x 2000 ms
+      declare
+         F_Multi  : Monitor.Filter.Inverter_PT1;
+         F_Single : Monitor.Filter.Inverter_PT1;
+         S0       : constant Inverter_Sample := (AC_Power_W => 0.0, Valid => True, others => <>);
+         S1       : constant Inverter_Sample := (AC_Power_W => 1000.0, Valid => True, others => <>);
+         O_Multi  : Inverter_Sample;
+         O_Single : Inverter_Sample;
+      begin
+         Monitor.Filter.Update (F_Multi, S0, 0, Tau_Ms => 2000, Filtered => O_Multi);
+         Monitor.Filter.Update (F_Single, S0, 0, Tau_Ms => 2000, Filtered => O_Single);
+         for K in 1 .. 10 loop
+            Monitor.Filter.Update
+              (F_Multi, S1, Integer_64 (K) * 200, Tau_Ms => 2000, Filtered => O_Multi);
+         end loop;
+         Monitor.Filter.Update (F_Single, S1, 2000, Tau_Ms => 2000, Filtered => O_Single);
+         Assert (abs (O_Multi.AC_Power_W - O_Single.AC_Power_W) < 0.05,
+                 "PT1 ZOH invariance: 10x200ms equals 1x2000ms");
+      end;
+
+      --  6. KSEM 3-phase filtering, raw energy counters, and Reset
+      Monitor.Filter.Reset (K_F);
+      Raw_K := (Total_Power_W => 0.0,
+                Frequency_Hz  => 50.0,
+                Total_Imp_Wh  => 10_000_000.0,
+                Total_Exp_Wh  => 20_000_000.0,
+                L1            => (Power_W => 0.0, Voltage_V => 230.0, Current_A => 0.0,
+                                  VA => 0.0, VAR => 0.0, PF => 1.0),
+                L2            => (Power_W => 0.0, Voltage_V => 230.0, Current_A => 0.0,
+                                  VA => 0.0, VAR => 0.0, PF => 1.0),
+                L3            => (Power_W => 0.0, Voltage_V => 230.0, Current_A => 0.0,
+                                  VA => 0.0, VAR => 0.0, PF => 1.0),
+                Valid         => True,
+                others        => <>);
+      Monitor.Filter.Update (K_F, Raw_K, 0, Tau_Ms => 2000, Filtered => Out_K);
+      Raw_K.Total_Power_W := 1000.0;
+      Raw_K.L1.Power_W    := 500.0;
+      Raw_K.L1.VAR        := 100.0;
+      Raw_K.L1.VA         := 509.9;
+      Raw_K.Total_Imp_Wh  := 10_000_500.0;
+      Raw_K.Total_Exp_Wh  := 20_000_250.0;
+      Monitor.Filter.Update (K_F, Raw_K, 2000, Tau_Ms => 2000, Filtered => Out_K);
+      Assert (abs (Out_K.L1.Power_W - 316.06) < 0.1
+              and then abs (Out_K.L1.VAR - 63.21) < 0.1
+              and then abs (Out_K.Total_Imp_Wh - 10_000_500.0) < 0.001
+              and then abs (Out_K.Total_Exp_Wh - 20_000_250.0) < 0.001,
+              "PT1 filters KSEM phase P/VAR while preserving energy counters raw");
+
+      Monitor.Filter.Reset (K_F);
+      Raw_K.Total_Power_W := -777.0;
+      Monitor.Filter.Update (K_F, Raw_K, 5000, Tau_Ms => 2000, Filtered => Out_K);
+      Assert (abs (Out_K.Total_Power_W - (-777.0)) < 0.001,
+              "PT1 Reset clears state and snaps cleanly to next sample");
+
+      --  7. High-frequency aliasing rejection: +/-1000 W square wave at 200 ms (2.5 Hz)
+      Monitor.Filter.Reset (K_F);
+      Raw_K := (Total_Power_W => 0.0, Valid => True, others => <>);
+      Monitor.Filter.Update (K_F, Raw_K, 0, Tau_Ms => 2000, Filtered => Out_K);
+      declare
+         Peak_After_Settle : Float := 0.0;
+      begin
+         for K in 1 .. 100 loop
+            if K mod 2 = 0 then
+               Raw_K.Total_Power_W := 1000.0;
+            else
+               Raw_K.Total_Power_W := -1000.0;
+            end if;
+            Monitor.Filter.Update
+              (K_F, Raw_K, Integer_64 (K) * 200, Tau_Ms => 2000, Filtered => Out_K);
+            if K > 60 and then abs (Out_K.Total_Power_W) > Peak_After_Settle then
+               Peak_After_Settle := abs (Out_K.Total_Power_W);
+            end if;
+         end loop;
+         Assert (Peak_After_Settle < 60.0,
+                 "PT1 attenuates 2.5 Hz square wave to < 60 W (> 24 dB)");
+      end;
+   end Test_PT1_Filter;
+
    procedure Test_Simulator_End_To_End is
       Inv_Port  : constant Natural := 21502;
       KSEM_Port : constant Natural := 20502;
@@ -395,6 +561,7 @@ begin
    Put_Line ("=== kostal_monitor Integration Tests ===");
    Test_Database;
    Test_Database_Overflow;
+   Test_PT1_Filter;
    Test_Simulator_End_To_End;
    New_Line;
    Put_Line ("All" & Passed'Image & " assertions passed.");

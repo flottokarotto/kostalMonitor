@@ -240,7 +240,11 @@ package body Monitor.Web_Server is
                  (Snap           => Snap,
                   DB             => DB_S,
                   Inv_Int_Ms     => Curr_Cfg.Inverter_Interval_Ms,
+                  Inv_DB_Int_Ms  => Curr_Cfg.Inverter_DB_Interval_Ms,
+                  Inv_Tau_Ms     => Curr_Cfg.Inverter_Filter_Tau_Ms,
                   KSEM_Int_Ms    => Curr_Cfg.KSEM_Interval_Ms,
+                  KSEM_DB_Int_Ms => Curr_Cfg.KSEM_DB_Interval_Ms,
+                  KSEM_Tau_Ms    => Curr_Cfg.KSEM_Filter_Tau_Ms,
                   DB_Path        => DB_Path,
                   Retention_Days => Curr_Cfg.Retention_Days,
                   Max_Samples    => Curr_Cfg.Max_Samples));
