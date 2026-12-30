@@ -1,0 +1,157 @@
+--  Monitor.Types - Shared telemetry, device metadata, and snapshot types
+--  Copyright (c) 2026 Florian Fischer
+--  SPDX-License-Identifier: MIT
+
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Interfaces;
+with Monitor.Time;
+
+package Monitor.Types is
+
+   Max_MPPT_Strings : constant := 4;
+
+   type MPPT_String_Data is record
+      String_ID : Natural := 0;
+      Voltage_V : Float := 0.0;
+      Current_A : Float := 0.0;
+      Power_W   : Float := 0.0;
+      State     : Natural := 0;
+      Valid     : Boolean := False;
+   end record;
+
+   type MPPT_String_Array is array (1 .. Max_MPPT_Strings) of MPPT_String_Data;
+
+   type Device_Metadata is record
+      Role         : Unbounded_String;
+      Host         : Unbounded_String;
+      Port         : Natural := 0;
+      Unit_Id      : Natural := 0;
+      Manufacturer : Unbounded_String;
+      Model        : Unbounded_String;
+      Serial       : Unbounded_String;
+      Firmware     : Unbounded_String;
+      Models_CSV   : Unbounded_String;
+      Discovered   : Boolean := False;
+      Updated_Ms   : Monitor.Time.Timestamp_Ms := 0;
+   end record;
+
+   type Inverter_Sample is record
+      Ts_Ms           : Monitor.Time.Timestamp_Ms := 0;
+      AC_Power_W      : Float := 0.0;
+      AC_Voltage_L1_V : Float := 0.0;
+      AC_Voltage_L2_V : Float := 0.0;
+      AC_Voltage_L3_V : Float := 0.0;
+      AC_Current_A    : Float := 0.0;
+      AC_Current_L1_A : Float := 0.0;
+      AC_Current_L2_A : Float := 0.0;
+      AC_Current_L3_A : Float := 0.0;
+      AC_Frequency_Hz : Float := 0.0;
+      AC_VA           : Float := 0.0;
+      AC_VAR          : Float := 0.0;
+      AC_PF           : Float := 0.0;
+      AC_Energy_Wh    : Float := 0.0;
+      DC_Power_W      : Float := 0.0;
+      DC_Voltage_V    : Float := 0.0;
+      DC_Current_A    : Float := 0.0;
+      Cabinet_Temp_C  : Float := 0.0;
+      Heatsink_Temp_C : Float := 0.0;
+      Op_State        : Natural := 0;
+      Has_Storage     : Boolean := False;
+      Bat_SOC_Pct     : Float := 0.0;
+      Bat_Power_W     : Float := 0.0;   --  + charging, - discharging
+      Bat_Voltage_V   : Float := 0.0;
+      Bat_Current_A   : Float := 0.0;
+      Bat_SOH_Pct     : Float := 0.0;
+      Bat_Cycles      : Natural := 0;
+      Bat_Cell_V_Min  : Float := 0.0;
+      Bat_Cell_V_Max  : Float := 0.0;
+      Bat_Cell_V_Avg  : Float := 0.0;
+      Bat_Status      : Natural := 0;
+      Bat_Alarm       : Boolean := False;
+      MPPT_Count      : Natural := 0;
+      MPPT_Strings    : MPPT_String_Array := [others => <>];
+      RTT_Ms          : Float := 0.0;
+      Valid           : Boolean := False;
+   end record;
+
+   type Phase_Reading is record
+      Power_W   : Float := 0.0;
+      Voltage_V : Float := 0.0;
+      Current_A : Float := 0.0;
+      PF        : Float := 0.0;
+   end record;
+
+   type KSEM_Sample is record
+      Ts_Ms           : Monitor.Time.Timestamp_Ms := 0;
+      Total_Power_W   : Float := 0.0;   --  + import, - export
+      Voltage_LN_V    : Float := 0.0;
+      Voltage_LL_V    : Float := 0.0;
+      Total_Current_A : Float := 0.0;
+      Frequency_Hz    : Float := 0.0;
+      Total_VA        : Float := 0.0;
+      Total_VAR       : Float := 0.0;
+      Total_PF        : Float := 0.0;
+      Total_Exp_Wh    : Float := 0.0;
+      Total_Imp_Wh    : Float := 0.0;
+      L1              : Phase_Reading;
+      L2              : Phase_Reading;
+      L3              : Phase_Reading;
+      RTT_Ms          : Float := 0.0;
+      Valid           : Boolean := False;
+   end record;
+
+   type Poller_Stats is record
+      Enabled       : Boolean := False;
+      Connected     : Boolean := False;
+      Total_Polls   : Interfaces.Unsigned_64 := 0;
+      Error_Count   : Interfaces.Unsigned_64 := 0;
+      Last_Poll_Ms  : Monitor.Time.Timestamp_Ms := 0;
+      Last_RTT_Ms   : Float := 0.0;
+      Effective_Hz  : Float := 0.0;
+      Last_Error    : Unbounded_String;
+   end record;
+
+   type Derived_Metrics is record
+      PV_Power_W           : Float := 0.0;
+      Battery_Power_W      : Float := 0.0;  --  + charging, - discharging
+      Grid_Power_W         : Float := 0.0;  --  + import, - export
+      Home_Consumption_W   : Float := 0.0;
+      Autarky_Pct          : Float := 0.0;
+      Self_Consumption_Pct : Float := 0.0;
+      Efficiency_Pct       : Float := 0.0;
+   end record;
+
+   type Live_Snapshot is record
+      Now_Ms        : Monitor.Time.Timestamp_Ms := 0;
+      Start_Time_Ms : Monitor.Time.Timestamp_Ms := 0;
+      Simulate      : Boolean := False;
+      Inverter      : Inverter_Sample;
+      KSEM          : KSEM_Sample;
+      Inv_Meta      : Device_Metadata;
+      KSEM_Meta     : Device_Metadata;
+      Inv_Stats     : Poller_Stats;
+      KSEM_Stats    : Poller_Stats;
+      Dropped_Inv   : Interfaces.Unsigned_64 := 0;
+      Dropped_KSEM  : Interfaces.Unsigned_64 := 0;
+      Derived       : Derived_Metrics;
+   end record;
+
+   type Inverter_Sample_Array is array (Positive range <>) of Inverter_Sample;
+   type KSEM_Sample_Array is array (Positive range <>) of KSEM_Sample;
+
+   type DB_Stats is record
+      Inverter_Rows : Interfaces.Unsigned_64 := 0;
+      KSEM_Rows     : Interfaces.Unsigned_64 := 0;
+      MPPT_Rows     : Interfaces.Unsigned_64 := 0;
+      Earliest_Ms   : Monitor.Time.Timestamp_Ms := 0;
+      Latest_Ms     : Monitor.Time.Timestamp_Ms := 0;
+      File_Bytes    : Interfaces.Unsigned_64 := 0;
+      WAL_Bytes     : Interfaces.Unsigned_64 := 0;
+   end record;
+
+   --  Compute derived energy balance metrics from raw samples
+   function Compute_Derived
+     (Inv  : Inverter_Sample;
+      KSEM : KSEM_Sample) return Derived_Metrics;
+
+end Monitor.Types;

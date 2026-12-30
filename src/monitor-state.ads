@@ -1,0 +1,84 @@
+--  Monitor.State - Thread-safe live state and bounded sample queues
+--  Copyright (c) 2026 Florian Fischer
+--  SPDX-License-Identifier: MIT
+
+with Interfaces;
+with Monitor.Time;
+with Monitor.Types; use Monitor.Types;
+
+package Monitor.State is
+
+   Queue_Capacity : constant := 512;
+
+   type Inv_Ring_Index is mod Queue_Capacity;
+   type Inv_Ring_Array is array (Inv_Ring_Index) of Inverter_Sample;
+   type KSEM_Ring_Array is array (Inv_Ring_Index) of KSEM_Sample;
+
+   protected Live_State is
+      procedure Initialize
+        (Start_Ms     : Monitor.Time.Timestamp_Ms;
+         Simulate     : Boolean;
+         Inv_Enabled  : Boolean;
+         KSEM_Enabled : Boolean);
+
+      --  Device metadata updates
+      procedure Set_Inverter_Meta (Meta : Device_Metadata);
+      procedure Set_KSEM_Meta (Meta : Device_Metadata);
+      procedure Pop_Dirty_Meta
+        (Inv_Meta   : out Device_Metadata;
+         Inv_Dirty  : out Boolean;
+         KSEM_Meta  : out Device_Metadata;
+         KSEM_Dirty : out Boolean);
+
+      --  Sample updates (stores latest + enqueues for SQLite writer)
+      procedure Push_Inverter (Sample : Inverter_Sample);
+      procedure Push_KSEM (Sample : KSEM_Sample);
+
+      --  Poller status updates
+      procedure Set_Inverter_Stats (Stats : Poller_Stats);
+      procedure Set_KSEM_Stats (Stats : Poller_Stats);
+
+      --  Drain queued samples for batched SQLite inserts
+      procedure Drain_Inverter
+        (Target : out Inverter_Sample_Array;
+         Count  : out Natural);
+      procedure Drain_KSEM
+        (Target : out KSEM_Sample_Array;
+         Count  : out Natural);
+
+      --  Snapshot for /api/live
+      function Get_Snapshot return Live_Snapshot;
+
+      --  Coordinated shutdown flag
+      procedure Request_Shutdown;
+      function Is_Shutdown return Boolean;
+
+   private
+      Start_Time_Ms : Monitor.Time.Timestamp_Ms := 0;
+      Sim_Mode      : Boolean := False;
+      Shutdown      : Boolean := False;
+
+      Latest_Inv    : Inverter_Sample;
+      Latest_KSEM   : KSEM_Sample;
+      Inv_Meta_Data : Device_Metadata;
+      KSEM_Meta_Data : Device_Metadata;
+      Inv_Meta_Dirty  : Boolean := False;
+      KSEM_Meta_Dirty : Boolean := False;
+
+      Inv_Stats_Data  : Poller_Stats;
+      KSEM_Stats_Data : Poller_Stats;
+
+      Inv_Buf      : Inv_Ring_Array;
+      Inv_Head     : Inv_Ring_Index := 0;
+      Inv_Tail     : Inv_Ring_Index := 0;
+      Inv_Count    : Natural := 0;
+      Inv_Dropped  : Interfaces.Unsigned_64 := 0;
+
+      KSEM_Buf     : KSEM_Ring_Array;
+      KSEM_Head    : Inv_Ring_Index := 0;
+      KSEM_Tail    : Inv_Ring_Index := 0;
+      KSEM_Count   : Natural := 0;
+      KSEM_Dropped : Interfaces.Unsigned_64 := 0;
+   end Live_State;
+
+end Monitor.State;

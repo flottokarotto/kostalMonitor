@@ -1,0 +1,198 @@
+--  Monitor.State - Protected object implementation
+--  Copyright (c) 2026 Florian Fischer
+--  SPDX-License-Identifier: MIT
+
+package body Monitor.State is
+
+   use type Interfaces.Unsigned_64;
+
+   protected body Live_State is
+
+      ----------------
+      -- Initialize --
+      ----------------
+
+      procedure Initialize
+        (Start_Ms     : Monitor.Time.Timestamp_Ms;
+         Simulate     : Boolean;
+         Inv_Enabled  : Boolean;
+         KSEM_Enabled : Boolean)
+      is
+      begin
+         Start_Time_Ms           := Start_Ms;
+         Sim_Mode                := Simulate;
+         Shutdown                := False;
+         Inv_Stats_Data.Enabled  := Inv_Enabled;
+         KSEM_Stats_Data.Enabled := KSEM_Enabled;
+      end Initialize;
+
+      -----------------------
+      -- Set_Inverter_Meta --
+      -----------------------
+
+      procedure Set_Inverter_Meta (Meta : Device_Metadata) is
+      begin
+         Inv_Meta_Data  := Meta;
+         Inv_Meta_Dirty := True;
+      end Set_Inverter_Meta;
+
+      -------------------
+      -- Set_KSEM_Meta --
+      -------------------
+
+      procedure Set_KSEM_Meta (Meta : Device_Metadata) is
+      begin
+         KSEM_Meta_Data  := Meta;
+         KSEM_Meta_Dirty := True;
+      end Set_KSEM_Meta;
+
+      --------------------
+      -- Pop_Dirty_Meta --
+      --------------------
+
+      procedure Pop_Dirty_Meta
+        (Inv_Meta   : out Device_Metadata;
+         Inv_Dirty  : out Boolean;
+         KSEM_Meta  : out Device_Metadata;
+         KSEM_Dirty : out Boolean)
+      is
+      begin
+         Inv_Meta        := Inv_Meta_Data;
+         Inv_Dirty       := Inv_Meta_Dirty;
+         KSEM_Meta       := KSEM_Meta_Data;
+         KSEM_Dirty      := KSEM_Meta_Dirty;
+         Inv_Meta_Dirty  := False;
+         KSEM_Meta_Dirty := False;
+      end Pop_Dirty_Meta;
+
+      -------------------
+      -- Push_Inverter --
+      -------------------
+
+      procedure Push_Inverter (Sample : Inverter_Sample) is
+      begin
+         Latest_Inv := Sample;
+         if Inv_Count = Queue_Capacity then
+            Inv_Tail    := Inv_Tail + 1;
+            Inv_Count   := Inv_Count - 1;
+            Inv_Dropped := Inv_Dropped + 1;
+         end if;
+         Inv_Buf (Inv_Head) := Sample;
+         Inv_Head           := Inv_Head + 1;
+         Inv_Count          := Inv_Count + 1;
+      end Push_Inverter;
+
+      ---------------
+      -- Push_KSEM --
+      ---------------
+
+      procedure Push_KSEM (Sample : KSEM_Sample) is
+      begin
+         Latest_KSEM := Sample;
+         if KSEM_Count = Queue_Capacity then
+            KSEM_Tail    := KSEM_Tail + 1;
+            KSEM_Count   := KSEM_Count - 1;
+            KSEM_Dropped := KSEM_Dropped + 1;
+         end if;
+         KSEM_Buf (KSEM_Head) := Sample;
+         KSEM_Head            := KSEM_Head + 1;
+         KSEM_Count           := KSEM_Count + 1;
+      end Push_KSEM;
+
+      ------------------------
+      -- Set_Inverter_Stats --
+      ------------------------
+
+      procedure Set_Inverter_Stats (Stats : Poller_Stats) is
+      begin
+         Inv_Stats_Data := Stats;
+      end Set_Inverter_Stats;
+
+      --------------------
+      -- Set_KSEM_Stats --
+      --------------------
+
+      procedure Set_KSEM_Stats (Stats : Poller_Stats) is
+      begin
+         KSEM_Stats_Data := Stats;
+      end Set_KSEM_Stats;
+
+      --------------------
+      -- Drain_Inverter --
+      --------------------
+
+      procedure Drain_Inverter
+        (Target : out Inverter_Sample_Array;
+         Count  : out Natural)
+      is
+         N : constant Natural := Natural'Min (Inv_Count, Target'Length);
+      begin
+         Count := N;
+         for I in 0 .. N - 1 loop
+            Target (Target'First + I) := Inv_Buf (Inv_Tail);
+            Inv_Tail                  := Inv_Tail + 1;
+         end loop;
+         Inv_Count := Inv_Count - N;
+      end Drain_Inverter;
+
+      ----------------
+      -- Drain_KSEM --
+      ----------------
+
+      procedure Drain_KSEM
+        (Target : out KSEM_Sample_Array;
+         Count  : out Natural)
+      is
+         N : constant Natural := Natural'Min (KSEM_Count, Target'Length);
+      begin
+         Count := N;
+         for I in 0 .. N - 1 loop
+            Target (Target'First + I) := KSEM_Buf (KSEM_Tail);
+            KSEM_Tail                 := KSEM_Tail + 1;
+         end loop;
+         KSEM_Count := KSEM_Count - N;
+      end Drain_KSEM;
+
+      ------------------
+      -- Get_Snapshot --
+      ------------------
+
+      function Get_Snapshot return Live_Snapshot is
+         Snap : Live_Snapshot;
+      begin
+         Snap.Now_Ms        := Monitor.Time.Now_Ms;
+         Snap.Start_Time_Ms := Start_Time_Ms;
+         Snap.Simulate      := Sim_Mode;
+         Snap.Inverter      := Latest_Inv;
+         Snap.KSEM          := Latest_KSEM;
+         Snap.Inv_Meta      := Inv_Meta_Data;
+         Snap.KSEM_Meta     := KSEM_Meta_Data;
+         Snap.Inv_Stats     := Inv_Stats_Data;
+         Snap.KSEM_Stats    := KSEM_Stats_Data;
+         Snap.Dropped_Inv   := Inv_Dropped;
+         Snap.Dropped_KSEM  := KSEM_Dropped;
+         Snap.Derived       := Compute_Derived (Latest_Inv, Latest_KSEM);
+         return Snap;
+      end Get_Snapshot;
+
+      ----------------------
+      -- Request_Shutdown --
+      ----------------------
+
+      procedure Request_Shutdown is
+      begin
+         Shutdown := True;
+      end Request_Shutdown;
+
+      -----------------
+      -- Is_Shutdown --
+      -----------------
+
+      function Is_Shutdown return Boolean is
+      begin
+         return Shutdown;
+      end Is_Shutdown;
+
+   end Live_State;
+
+end Monitor.State;
