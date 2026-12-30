@@ -1,9 +1,9 @@
-import { Activity, BatteryCharging, Compass, Cpu, Gauge, LayoutDashboard, Sun, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, BatteryCharging, Compass, Cpu, Gauge, LayoutDashboard, Sun, Zap } from 'lucide-react';
 import type { LiveSnapshot } from '../api';
 import { TIME_RANGES } from '../format';
 import { useI18n } from '../i18n';
 
-export type TabId = 'overview' | 'phasor' | 'inverter' | 'ksem' | 'battery' | 'system';
+export type TabId = 'overview' | 'phasor' | 'inverter' | 'ksem' | 'battery' | 'events' | 'system';
 
 interface HeaderProps {
   live: LiveSnapshot | null;
@@ -41,6 +41,7 @@ export function Header({
     { id: 'inverter', label: t.tabInverter, Icon: Sun },
     { id: 'ksem', label: t.tabKsem, Icon: Zap },
     { id: 'battery', label: t.tabBattery, Icon: BatteryCharging },
+    { id: 'events', label: t.tabEvents, Icon: AlertTriangle },
     { id: 'system', label: t.tabSystem, Icon: Cpu },
   ];
 
@@ -104,6 +105,9 @@ export function Header({
             >
               <Icon size={15} />
               {label}
+              {id === 'events' && (live?.active_events ?? 0) > 0 && (
+                <span className="tab-badge">{live?.active_events}</span>
+              )}
             </button>
           ))}
         </nav>

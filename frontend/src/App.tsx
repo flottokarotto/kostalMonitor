@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { BatteryTab } from './components/BatteryTab';
+import { EventsTab } from './components/EventsTab';
 import { Header, type TabId } from './components/Header';
 import { InverterTab } from './components/InverterTab';
 import { KsemTab } from './components/KsemTab';
@@ -71,6 +72,13 @@ export function App() {
               live={data.live}
               history={data.history}
               rangeMs={rangeMs}
+            />
+          )}
+          {activeTab === 'events' && (
+            <EventsTab
+              events={data.events}
+              status={data.status}
+              rangeWindow={data.rangeWindow}
             />
           )}
           {activeTab === 'system' && (

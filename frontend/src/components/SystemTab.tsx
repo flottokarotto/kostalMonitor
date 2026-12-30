@@ -96,6 +96,7 @@ export function SystemTab({ live, status, rangeWindow }: SystemTabProps) {
           <div className="kv-item"><div className="kv-label">{t.invRows}</div><div className="kv-val">{db ? db.inverter_rows.toLocaleString(locale) : '—'}</div></div>
           <div className="kv-item"><div className="kv-label">{t.ksemRows}</div><div className="kv-val">{db ? db.ksem_rows.toLocaleString(locale) : '—'}</div></div>
           <div className="kv-item"><div className="kv-label">{t.mpptRows}</div><div className="kv-val">{db ? db.mppt_rows.toLocaleString(locale) : '—'}</div></div>
+          <div className="kv-item"><div className="kv-label">{t.eventRows}</div><div className="kv-val">{db ? db.event_rows.toLocaleString(locale) : '—'}</div></div>
           <div className="kv-item">
             <div className="kv-label">{t.maxSamplesOverflow}</div>
             <div className="kv-val">
@@ -131,6 +132,9 @@ export function SystemTab({ live, status, rangeWindow }: SystemTabProps) {
           </a>
           <a className="btn" href={api.exportCsvUrl('mppt', rangeWindow.from, rangeWindow.to)} download>
             <Download size={15} /> {t.csvMppt}
+          </a>
+          <a className="btn" href={api.exportCsvUrl('events', rangeWindow.from, rangeWindow.to)} download>
+            <Download size={15} /> {t.csvEvents}
           </a>
         </div>
       </div>

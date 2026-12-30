@@ -10,6 +10,7 @@ export interface Translations {
   tabInverter: string;
   tabKsem: string;
   tabBattery: string;
+  tabEvents: string;
   tabSystem: string;
   simulation: string;
   invShort: string;
@@ -165,6 +166,43 @@ export interface Translations {
   csvInverter: string;
   csvKsem: string;
   csvMppt: string;
+  csvEvents: string;
+  eventRows: string;
+
+  // Events tab
+  eventsActive: string;
+  eventsTotal: string;
+  eventsWarning: string;
+  eventsCritical: string;
+  eventsLogTitle: string;
+  eventsEmpty: string;
+  eventsAll: string;
+  eventsThresholdsTitle: string;
+  eventsTraceTitle: string;
+  eventsTraceSelectHint: string;
+  eventsTraceEmpty: string;
+  eventsTraceLoading: string;
+  eventsColTime: string;
+  eventsColType: string;
+  eventsColSource: string;
+  eventsColSeverity: string;
+  eventsColTrigger: string;
+  eventsColPeak: string;
+  eventsColThreshold: string;
+  eventsColDuration: string;
+  eventsColState: string;
+  eventsStateActive: string;
+  eventsStateCleared: string;
+  eventsRawNote: string;
+  evTypeOverVoltage: string;
+  evTypeUnderVoltage: string;
+  evTypeVoltageUnbalance: string;
+  evTypeOverFrequency: string;
+  evTypeUnderFrequency: string;
+  evTypeOverTemp: string;
+  evTypeInverterFault: string;
+  evTypeBatteryAlarm: string;
+  evTypeDeviceOffline: string;
 }
 
 const DE: Translations = {
@@ -175,6 +213,7 @@ const DE: Translations = {
   tabInverter: 'Wechselrichter',
   tabKsem: 'KSEM / Netz',
   tabBattery: 'Batterie',
+  tabEvents: 'Ereignisse',
   tabSystem: 'System & Export',
   simulation: 'SIMULATION',
   invShort: 'WR',
@@ -323,6 +362,42 @@ const DE: Translations = {
   csvInverter: 'Wechselrichter CSV',
   csvKsem: 'KSEM / Netz CSV',
   csvMppt: 'MPPT Strings CSV',
+  csvEvents: 'Ereignisse CSV',
+  eventRows: 'Ereignis-Zeilen',
+
+  eventsActive: 'Aktive Ereignisse',
+  eventsTotal: 'Erfasste Ereignisse',
+  eventsWarning: 'Warnungen',
+  eventsCritical: 'Kritisch',
+  eventsLogTitle: 'Ereignisprotokoll (Netzqualität & System)',
+  eventsEmpty: 'Keine Ereignisse im gewählten Zeitfenster (letzte 24 h / aktives Fenster).',
+  eventsAll: 'Alle',
+  eventsThresholdsTitle: 'Aktive Schwellwerte (Rohwerte vor PT1-Filter)',
+  eventsTraceTitle: 'Hochauflösender Rohwert-Verlauf (Pre-/Post-Trigger)',
+  eventsTraceSelectHint: 'Ereignis in der Tabelle anklicken, um den Rohwert-Verlauf anzuzeigen.',
+  eventsTraceEmpty: 'Für dieses Ereignis ist kein Verlauf gespeichert.',
+  eventsTraceLoading: 'Lade Verlauf...',
+  eventsColTime: 'Startzeit',
+  eventsColType: 'Ereignis',
+  eventsColSource: 'Quelle / Kanal',
+  eventsColSeverity: 'Stufe',
+  eventsColTrigger: 'Auslöser',
+  eventsColPeak: 'Spitze',
+  eventsColThreshold: 'Grenze',
+  eventsColDuration: 'Dauer',
+  eventsColState: 'Status',
+  eventsStateActive: 'Aktiv',
+  eventsStateCleared: 'Beendet',
+  eventsRawNote: 'Ungefilterte Rohwerte vor PT1 & Dezimierung',
+  evTypeOverVoltage: 'Überspannung',
+  evTypeUnderVoltage: 'Unterspannung',
+  evTypeVoltageUnbalance: 'Spannungsunsymmetrie',
+  evTypeOverFrequency: 'Überfrequenz',
+  evTypeUnderFrequency: 'Unterfrequenz',
+  evTypeOverTemp: 'Übertemperatur',
+  evTypeInverterFault: 'WR-Störung',
+  evTypeBatteryAlarm: 'Batterie-Alarm',
+  evTypeDeviceOffline: 'Gerät offline',
 };
 
 const EN: Translations = {
@@ -333,6 +408,7 @@ const EN: Translations = {
   tabInverter: 'Inverter',
   tabKsem: 'KSEM / Grid',
   tabBattery: 'Battery',
+  tabEvents: 'Events',
   tabSystem: 'System & Export',
   simulation: 'SIMULATION',
   invShort: 'INV',
@@ -481,6 +557,42 @@ const EN: Translations = {
   csvInverter: 'Inverter CSV',
   csvKsem: 'KSEM / Grid CSV',
   csvMppt: 'MPPT Strings CSV',
+  csvEvents: 'Events CSV',
+  eventRows: 'Event Rows',
+
+  eventsActive: 'Active Events',
+  eventsTotal: 'Recorded Events',
+  eventsWarning: 'Warnings',
+  eventsCritical: 'Critical',
+  eventsLogTitle: 'Event Log (Power Quality & System)',
+  eventsEmpty: 'No events recorded in the selected window.',
+  eventsAll: 'All',
+  eventsThresholdsTitle: 'Active Thresholds (Raw Pre-PT1 Samples)',
+  eventsTraceTitle: 'High-Resolution Raw Waveform (Pre-/Post-Trigger)',
+  eventsTraceSelectHint: 'Click an event row to inspect its captured raw waveform.',
+  eventsTraceEmpty: 'No waveform trace stored for this event.',
+  eventsTraceLoading: 'Loading trace...',
+  eventsColTime: 'Start Time',
+  eventsColType: 'Event',
+  eventsColSource: 'Source / Channel',
+  eventsColSeverity: 'Severity',
+  eventsColTrigger: 'Trigger',
+  eventsColPeak: 'Peak',
+  eventsColThreshold: 'Limit',
+  eventsColDuration: 'Duration',
+  eventsColState: 'State',
+  eventsStateActive: 'Active',
+  eventsStateCleared: 'Cleared',
+  eventsRawNote: 'Unfiltered raw samples before PT1 & decimation',
+  evTypeOverVoltage: 'Over-voltage',
+  evTypeUnderVoltage: 'Under-voltage',
+  evTypeVoltageUnbalance: 'Voltage unbalance',
+  evTypeOverFrequency: 'Over-frequency',
+  evTypeUnderFrequency: 'Under-frequency',
+  evTypeOverTemp: 'Over-temperature',
+  evTypeInverterFault: 'Inverter fault',
+  evTypeBatteryAlarm: 'Battery alarm',
+  evTypeDeviceOffline: 'Device offline',
 };
 
 const STORAGE_KEY = 'kostal_monitor_lang';

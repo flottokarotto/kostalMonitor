@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   api,
   type EnergySummaryResponse,
+  type EventsResponse,
   type HistoryResponse,
   type KsemPhasesResponse,
   type LiveSnapshot,
@@ -15,6 +16,7 @@ export interface MonitorDataState {
   mpptHistory: MpptHistoryResponse | null;
   ksemPhases: KsemPhasesResponse | null;
   energy: EnergySummaryResponse | null;
+  events: EventsResponse | null;
   status: SystemStatusResponse | null;
   error: string | null;
   rangeWindow: { from: number; to: number };
@@ -30,6 +32,7 @@ export function useMonitorData(
   const [mpptHistory, setMpptHistory] = useState<MpptHistoryResponse | null>(null);
   const [ksemPhases, setKsemPhases] = useState<KsemPhasesResponse | null>(null);
   const [energy, setEnergy] = useState<EnergySummaryResponse | null>(null);
+  const [events, setEvents] = useState<EventsResponse | null>(null);
   const [status, setStatus] = useState<SystemStatusResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [rangeWindow, setRangeWindow] = useState<{ from: number; to: number }>(() => {
@@ -99,6 +102,19 @@ export function useMonitorData(
             })
           );
         }
+        if (activeTab === 'events') {
+          const evFrom = Math.min(from, to - 86_400_000);
+          jobs.push(
+            api.events(evFrom, to, 200).then((r) => {
+              if (!cancelled) setEvents(r);
+            })
+          );
+          jobs.push(
+            api.status().then((r) => {
+              if (!cancelled) setStatus(r);
+            })
+          );
+        }
         if (activeTab === 'system') {
           jobs.push(
             api.status().then((r) => {
@@ -124,5 +140,5 @@ export function useMonitorData(
     };
   }, [refreshMs, rangeMs, activeTab]);
 
-  return { live, history, mpptHistory, ksemPhases, energy, status, error, rangeWindow };
+  return { live, history, mpptHistory, ksemPhases, energy, events, status, error, rangeWindow };
 }

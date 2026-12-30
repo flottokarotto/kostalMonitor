@@ -44,6 +44,7 @@ export interface LiveSnapshot {
   now_ms: number;
   start_time_ms: number;
   simulate: boolean;
+  active_events: number;
   derived: {
     pv_power_w: number;
     battery_power_w: number;
@@ -200,6 +201,55 @@ export interface EnergySummaryResponse {
   days: EnergyDay[];
 }
 
+export interface EventThresholds {
+  voltage_high_v: number;
+  voltage_low_v: number;
+  voltage_unbalance_pct: number;
+  freq_high_hz: number;
+  freq_low_hz: number;
+  temp_high_c: number;
+}
+
+export interface EventItem {
+  id: number;
+  event_uid: string;
+  start_ts_ms: number;
+  end_ts_ms: number | null;
+  duration_ms: number;
+  source: string;
+  event_type: string;
+  channel: string;
+  severity: 'warning' | 'critical' | string;
+  threshold: number | null;
+  trigger_value: number | null;
+  peak_value: number | null;
+  peak_ts_ms: number | null;
+  unit: string;
+  active: boolean;
+  has_trace: boolean;
+}
+
+export interface EventsResponse {
+  from_ms: number;
+  to_ms: number;
+  summary: {
+    total: number;
+    active: number;
+    warning: number;
+    critical: number;
+  };
+  events: EventItem[];
+}
+
+export interface EventTracePoint {
+  ts_ms: number;
+  value: number;
+}
+
+export interface EventTraceResponse extends Omit<EventItem, 'has_trace'> {
+  trace: EventTracePoint[];
+}
+
 export interface SystemStatusResponse {
   now_ms: number;
   start_time_ms: number;
@@ -214,6 +264,8 @@ export interface SystemStatusResponse {
     db_path: string;
     retention_days: number;
     max_samples: number;
+    max_events: number;
+    event_thresholds: EventThresholds;
   };
   devices: {
     inverter: DeviceMeta;
@@ -229,6 +281,7 @@ export interface SystemStatusResponse {
     inverter_rows: number;
     ksem_rows: number;
     mppt_rows: number;
+    event_rows: number;
     earliest_ms: number;
     latest_ms: number;
     file_bytes: number;
@@ -253,7 +306,18 @@ export const api = {
   ksemPhases: (fromMs: number, toMs: number, buckets = 300) =>
     fetchJSON<KsemPhasesResponse>(`/api/ksem/phases?from=${Math.floor(fromMs)}&to=${Math.floor(toMs)}&buckets=${buckets}`),
   energySummary: (days = 30) => fetchJSON<EnergySummaryResponse>(`/api/energy/summary?days=${days}`),
+  events: (fromMs: number, toMs: number, limit = 200, severity = '', source = '') => {
+    const q = new URLSearchParams({
+      from: String(Math.floor(fromMs)),
+      to: String(Math.floor(toMs)),
+      limit: String(limit),
+    });
+    if (severity) q.set('severity', severity);
+    if (source) q.set('source', source);
+    return fetchJSON<EventsResponse>(`/api/events?${q.toString()}`);
+  },
+  eventTrace: (id: number) => fetchJSON<EventTraceResponse>(`/api/events/trace?id=${id}`),
   status: () => fetchJSON<SystemStatusResponse>('/api/status'),
-  exportCsvUrl: (table: 'inverter' | 'ksem' | 'mppt', fromMs: number, toMs: number) =>
+  exportCsvUrl: (table: 'inverter' | 'ksem' | 'mppt' | 'events', fromMs: number, toMs: number) =>
     `/api/export.csv?table=${table}&from=${Math.floor(fromMs)}&to=${Math.floor(toMs)}`,
 };
