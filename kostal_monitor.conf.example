@@ -1,0 +1,28 @@
+# KostalMonitor Beispielkonfiguration
+# CLI-Flags überschreiben Werte aus dieser Datei.
+
+# Kostal Wechselrichter (PLENTICORE plus, PIKO IQ/CI)
+inverter_host = 192.168.1.50
+inverter_port = 1502
+inverter_unit = 71
+inverter_interval_ms = 500
+
+# Kostal Smart Energy Meter (KSEM G1/G2)
+ksem_host = 192.168.1.100
+ksem_port = 502
+ksem_unit = 1
+ksem_interval_ms = 250
+
+# SQLite-Datenbank (WAL-Modus)
+db_path = kostal_monitor.db
+flush_interval_ms = 1000
+# 0 = unbegrenzt aufbewahren
+retention_days = 0
+
+# Ada AWS HTTP-Server & React-Bundle
+http_host = 0.0.0.0
+http_port = 8080
+web_root = web/dist
+
+# Für Tests ohne echte Hardware auf true setzen
+simulate = false

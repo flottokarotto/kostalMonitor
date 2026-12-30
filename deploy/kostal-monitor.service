@@ -1,0 +1,25 @@
+[Unit]
+Description=KostalMonitor - High-resolution Kostal Inverter & KSEM Modbus Monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kostal
+Group=kostal
+WorkingDirectory=/opt/kostalMonitor
+ExecStart=/opt/kostalMonitor/bin/kostal_monitor --config /etc/kostal_monitor.conf
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=15
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/kostal-monitor
+
+[Install]
+WantedBy=multi-user.target
