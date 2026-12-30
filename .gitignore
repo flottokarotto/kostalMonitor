@@ -24,6 +24,7 @@ tests/bin/
 
 # Local config overrides
 kostal_monitor.conf
+startup.sh
 
 # Frontend dependencies & built bundle
 frontend/node_modules/
