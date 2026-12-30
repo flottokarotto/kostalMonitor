@@ -244,6 +244,13 @@ export interface Translations {
   pqRmsChartTitle: string;
   pqRmsChartSub: string;
   pqLoading: string;
+  pqInSpec: string;
+  pqOutOfSpec: string;
+  pqElevated: string;
+  pqHigh: string;
+  pqNearLimit: string;
+  pqVdeLimit: string;
+  pqIecRef: string;
 }
 
 const DE: Translations = {
@@ -479,6 +486,13 @@ const DE: Translations = {
   pqRmsChartTitle: '10-Minuten-RMS-Spannung & Unsymmetrie',
   pqRmsChartSub: 'EN-50160-Verlauf (Grenze Unsymmetrie: 2,0 %)',
   pqLoading: 'Berechne Netzdiagnose...',
+  pqInSpec: 'In Toleranz',
+  pqOutOfSpec: 'Außerhalb',
+  pqElevated: 'Erhöht',
+  pqHigh: 'Hoch',
+  pqNearLimit: 'Nahe Grenze',
+  pqVdeLimit: 'Grenze VDE: 4,6 kW / 20 A',
+  pqIecRef: 'IEC-Ref.',
 };
 
 const EN: Translations = {
@@ -714,6 +728,13 @@ const EN: Translations = {
   pqRmsChartTitle: '10-Minute RMS Voltage & Unbalance',
   pqRmsChartSub: 'EN 50160 trend (unbalance limit: 2.0 %)',
   pqLoading: 'Computing grid diagnostics...',
+  pqInSpec: 'In spec',
+  pqOutOfSpec: 'Out of spec',
+  pqElevated: 'Elevated',
+  pqHigh: 'High',
+  pqNearLimit: 'Near limit',
+  pqVdeLimit: 'VDE limit: 4.6 kW / 20 A',
+  pqIecRef: 'IEC ref.',
 };
 
 const STORAGE_KEY = 'kostal_monitor_lang';

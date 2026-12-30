@@ -86,6 +86,42 @@ export function GridQualityPanel({ paused = false }: GridQualityPanelProps) {
       ]
     : [];
 
+  type TolBadge = { cls: 'ok' | 'warn' | 'err' | ''; label: string };
+
+  const evalMaxTolerance = (val: number | null, okMax: number, warnMax: number): TolBadge => {
+    if (val === null || !Number.isFinite(val)) return { cls: '', label: '—' };
+    if (val <= okMax) return { cls: 'ok', label: t.pqInSpec };
+    if (val <= warnMax) return { cls: 'warn', label: t.pqElevated };
+    return { cls: 'err', label: t.pqHigh };
+  };
+
+  const rlTol: TolBadge = imp ? evalMaxTolerance(imp.r_l_mohm, 240, 400) : { cls: '', label: '—' };
+  const rlnTol: TolBadge = imp ? evalMaxTolerance(imp.r_ln_mohm, 400, 800) : { cls: '', label: '—' };
+  const rnTol: TolBadge = imp ? evalMaxTolerance(imp.r_n_mohm, 160, 350) : { cls: '', label: '—' };
+
+  const impOverallTol: TolBadge = (() => {
+    const all = [rlTol, rlnTol, rnTol].filter((b) => b.cls !== '');
+    if (all.length === 0) return { cls: '', label: t.pqNoData };
+    if (all.some((b) => b.cls === 'err')) return { cls: 'err', label: t.pqHigh };
+    if (all.some((b) => b.cls === 'warn')) return { cls: 'warn', label: t.pqElevated };
+    return { cls: 'ok', label: t.pqInSpec };
+  })();
+
+  const asymTol: TolBadge = (() => {
+    if (!asym || !hasData) return { cls: '', label: t.pqNoData };
+    if (asym.max_spread_w > 4600 || asym.max_spread_a > 20.0) return { cls: 'err', label: t.pqOutOfSpec };
+    if (asym.max_spread_w > 3680 || asym.max_spread_a > 16.0) return { cls: 'warn', label: t.pqNearLimit };
+    return { cls: 'ok', label: t.pqInSpec };
+  })();
+
+  const rmsChartOk =
+    hasData &&
+    !!en &&
+    en.voltages.l1.compliant &&
+    en.voltages.l2.compliant &&
+    en.voltages.l3.compliant &&
+    en.unbalance.compliant;
+
   return (
     <div style={{ marginTop: '1rem' }}>
       <div className="panel" style={{ marginBottom: '1rem' }}>
@@ -154,7 +190,7 @@ export function GridQualityPanel({ paused = false }: GridQualityPanelProps) {
                   {voltageRows.map(({ label, v }) => (
                     <tr key={label}>
                       <td><strong>{label}</strong></td>
-                      <td style={{ color: 'var(--text-muted)' }}>207–253 V</td>
+                      <td style={{ color: 'var(--text-muted)' }}>207–253 V (≥95%)</td>
                       <td style={{ fontVariantNumeric: 'tabular-nums' }}>
                         {v.p05_v.toFixed(1)} / {v.avg_v.toFixed(1)} / {v.p95_v.toFixed(1)} V
                       </td>
@@ -164,14 +200,14 @@ export function GridQualityPanel({ paused = false }: GridQualityPanelProps) {
                       <td style={{ fontVariantNumeric: 'tabular-nums' }}>{v.in_band_pct.toFixed(1)}%</td>
                       <td>
                         <span className={`badge ${!hasData ? '' : v.compliant ? 'ok' : 'err'}`}>
-                          {!hasData ? '—' : v.compliant ? 'OK' : '!'}
+                          {!hasData ? '—' : v.compliant ? t.pqInSpec : t.pqOutOfSpec}
                         </span>
                       </td>
                     </tr>
                   ))}
                   <tr>
                     <td><strong>{t.pqUnbalance}</strong></td>
-                    <td style={{ color: 'var(--text-muted)' }}>≤ 2.0 %</td>
+                    <td style={{ color: 'var(--text-muted)' }}>≤ 2.0 % (≥95%)</td>
                     <td style={{ fontVariantNumeric: 'tabular-nums' }}>
                       — / {en.unbalance.avg_pct.toFixed(2)} / {en.unbalance.p95_pct.toFixed(2)} %
                     </td>
@@ -181,13 +217,13 @@ export function GridQualityPanel({ paused = false }: GridQualityPanelProps) {
                     <td style={{ fontVariantNumeric: 'tabular-nums' }}>{en.unbalance.in_band_pct.toFixed(1)}%</td>
                     <td>
                       <span className={`badge ${!hasData ? '' : en.unbalance.compliant ? 'ok' : 'err'}`}>
-                        {!hasData ? '—' : en.unbalance.compliant ? 'OK' : '!'}
+                        {!hasData ? '—' : en.unbalance.compliant ? t.pqInSpec : t.pqOutOfSpec}
                       </span>
                     </td>
                   </tr>
                   <tr>
                     <td><strong>{t.frequency}</strong></td>
-                    <td style={{ color: 'var(--text-muted)' }}>49.5–50.5 Hz</td>
+                    <td style={{ color: 'var(--text-muted)' }}>49.5–50.5 Hz (≥99.5%)</td>
                     <td style={{ fontVariantNumeric: 'tabular-nums' }}>
                       {en.frequency.p005_hz.toFixed(3)} / {en.frequency.avg_hz.toFixed(4)} / {en.frequency.p995_hz.toFixed(3)}
                     </td>
@@ -199,7 +235,7 @@ export function GridQualityPanel({ paused = false }: GridQualityPanelProps) {
                     </td>
                     <td>
                       <span className={`badge ${en.buckets_10s_count === 0 ? '' : en.frequency.compliant ? 'ok' : 'err'}`}>
-                        {en.buckets_10s_count === 0 ? '—' : en.frequency.compliant ? 'OK' : '!'}
+                        {en.buckets_10s_count === 0 ? '—' : en.frequency.compliant ? t.pqInSpec : t.pqOutOfSpec}
                       </span>
                     </td>
                   </tr>
@@ -217,23 +253,33 @@ export function GridQualityPanel({ paused = false }: GridQualityPanelProps) {
                 </h2>
                 <div className="panel-meta" style={{ marginTop: '0.15rem' }}>{t.pqImpSub}</div>
               </div>
+              <span className={`badge ${impOverallTol.cls}`}>{impOverallTol.label}</span>
             </div>
 
             <div className="pq-mini-grid">
               <div className="pq-mini-tile">
-                <div className="pq-mini-label">{t.pqImpRL}</div>
+                <div className="pq-mini-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.35rem' }}>
+                  <span>{t.pqImpRL}</span>
+                  <span className={`badge ${rlTol.cls}`}>{rlTol.label}</span>
+                </div>
                 <div className="pq-mini-value">{imp.r_l_mohm !== null ? `${imp.r_l_mohm.toFixed(0)} mΩ` : '—'}</div>
-                <div className="pq-mini-sub">{imp.steps_3p} {t.pqImpSteps}</div>
+                <div className="pq-mini-sub">{imp.steps_3p} {t.pqImpSteps} · {t.pqIecRef} ≤ 240 mΩ</div>
               </div>
               <div className="pq-mini-tile">
-                <div className="pq-mini-label">{t.pqImpRLN}</div>
+                <div className="pq-mini-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.35rem' }}>
+                  <span>{t.pqImpRLN}</span>
+                  <span className={`badge ${rlnTol.cls}`}>{rlnTol.label}</span>
+                </div>
                 <div className="pq-mini-value">{imp.r_ln_mohm !== null ? `${imp.r_ln_mohm.toFixed(0)} mΩ` : '—'}</div>
-                <div className="pq-mini-sub">{imp.steps_1p} {t.pqImpSteps}</div>
+                <div className="pq-mini-sub">{imp.steps_1p} {t.pqImpSteps} · {t.pqIecRef} ≤ 400 mΩ</div>
               </div>
               <div className="pq-mini-tile">
-                <div className="pq-mini-label">{t.pqImpRN}</div>
+                <div className="pq-mini-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.35rem' }}>
+                  <span>{t.pqImpRN}</span>
+                  <span className={`badge ${rnTol.cls}`}>{rnTol.label}</span>
+                </div>
                 <div className="pq-mini-value">{imp.r_n_mohm !== null ? `${imp.r_n_mohm.toFixed(0)} mΩ` : '—'}</div>
-                <div className="pq-mini-sub">R_L+N − R_L</div>
+                <div className="pq-mini-sub">R_L+N − R_L · {t.pqIecRef} ≤ 160 mΩ</div>
               </div>
             </div>
 
@@ -279,11 +325,14 @@ export function GridQualityPanel({ paused = false }: GridQualityPanelProps) {
             <div className="panel-header">
               <div>
                 <h2 className="panel-title">{t.pqAsymTitle}</h2>
-                <div className="panel-meta" style={{ marginTop: '0.15rem' }}>{t.pqAsymSub}</div>
+                <div className="panel-meta" style={{ marginTop: '0.15rem' }}>{t.pqAsymSub} · {t.pqVdeLimit}</div>
               </div>
-              <span className="panel-meta" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                {t.pqAsymMaxSpread}: {asym.max_spread_w.toFixed(0)} W ({asym.max_spread_a.toFixed(1)} A)
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <span className="panel-meta" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {t.pqAsymMaxSpread}: {asym.max_spread_w.toFixed(0)} W ({asym.max_spread_a.toFixed(1)} A)
+                </span>
+                <span className={`badge ${asymTol.cls}`}>{asymTol.label}</span>
+              </div>
             </div>
 
             <div className="share-bar" aria-label={t.pqAsymTitle}>
@@ -340,7 +389,12 @@ export function GridQualityPanel({ paused = false }: GridQualityPanelProps) {
                 <h2 className="panel-title">{t.pqRmsChartTitle}</h2>
                 <div className="panel-meta" style={{ marginTop: '0.15rem' }}>{t.pqRmsChartSub}</div>
               </div>
-              <span className="panel-meta">{tl.length} {t.points}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <span className="panel-meta">{tl.length} {t.points}</span>
+                <span className={`badge ${!hasData ? '' : rmsChartOk ? 'ok' : 'err'}`}>
+                  {!hasData ? t.pqNoData : rmsChartOk ? t.pqInSpec : t.pqOutOfSpec}
+                </span>
+              </div>
             </div>
 
             <div className="chart-box compact">
