@@ -30,6 +30,14 @@ flush_interval_ms = 1000
 retention_days = 0
 # Ringpuffer-Überlauf: max. Zeilen pro Tabelle (~1 GB bei 2000000 inkl. ts_ms-Indizes, passende MPPT-Zeilen werden per sample_id mitgelöscht, 0 = unbegrenzt)
 max_samples = 2000000
+# Event-Recorder (Rohwerte vor PT1-Filter, EN 50160 / VDE-AR-N 4105 Schwellwerte)
+max_events = 10000
+event_v_high = 253.0
+event_v_low = 207.0
+event_v_unbalance = 2.0
+event_f_high = 50.20
+event_f_low = 49.80
+event_temp_high = 70.0
 
 # Ada AWS HTTP-Server & React-Bundle
 http_host = 0.0.0.0

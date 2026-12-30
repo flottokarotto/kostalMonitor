@@ -69,8 +69,10 @@ Open `http://localhost:8080` in your browser.
 | `GET /api/mppt/history?from=<ms>&to=<ms>&buckets=<n>` | Per-string MPPT time series (V, A, W) |
 | `GET /api/ksem/phases?from=<ms>&to=<ms>&buckets=<n>` | 3-phase history (L1/L2/L3 W, V, A, frequency, VA, VAR, PF) |
 | `GET /api/energy/summary?days=<n>` | Daily energy balance (yield, grid import, grid export in kWh) |
-| `GET /api/status` | Device metadata, poller statistics, config summary (incl. `max_samples`, DB intervals, and PT1 `tau` values), and SQLite row counts / file size |
-| `GET /api/export.csv?table=inverter\|ksem\|mppt&from=<ms>&to=<ms>` | CSV export for the selected time window |
+| `GET /api/events?from=<ms>&to=<ms>&limit=<n>&severity=<...>&source=<...>` | Recorded power-quality & system events (summary + event list, newest first) |
+| `GET /api/events/trace?id=<n>` | Event metadata plus captured raw pre-/during-/post-trigger waveform trace |
+| `GET /api/status` | Device metadata, poller statistics, config summary (incl. `max_samples`, `max_events`, DB intervals, PT1 `tau`, and `event_thresholds`), and SQLite row counts / file size |
+| `GET /api/export.csv?table=inverter\|ksem\|mppt\|events&from=<ms>&to=<ms>` | CSV export for the selected time window |
 
 ## Signal Processing & Anti-Aliasing (PT1 Oversampling & Decimation)
 
@@ -188,9 +190,29 @@ All parameters can be set via CLI flags or the config file (`kostal_monitor.conf
 
 To disable both filtering and decimation (raw 1:1 logging), set `--ksem-filter-tau-ms 0 --ksem-db-interval-ms 200` (and analogously for the inverter).
 
+## Event Recorder (Raw Pre-PT1 Fault & Grid-Quality Capture)
+
+Every incoming **unfiltered, undecimated** sample is evaluated by `src/monitor-events.ads/.adb` *before* it enters the PT1 anti-aliasing filter. Short voltage spikes, dips, or frequency excursions are therefore captured reliably even when the SQLite time series is decimated to `2 s` / `5 s`.
+
+- **Pre-/during-/post-trigger waveform capture**: Each analog channel keeps a 15-sample ring buffer (`3 s` at `200 ms`). On trigger, pre-trigger samples, the fault duration, and post-trigger recovery samples are serialized into `events.trace_json` (up to `120` raw points) and rendered as an interactive waveform chart in the **Events** tab.
+- **Hysteresis & severity escalation**: Prevents event chatter near limits (`2 V` voltage, `0.03 Hz` frequency, `0.5%` unbalance, `3 °C` temperature) and escalates active events from `warning` to `critical` if severe thresholds are crossed.
+- **No duplicate grid events**: When KSEM is enabled, grid voltage/frequency/unbalance events come exclusively from KSEM (`200 ms` resolution); inverter grid events activate automatically only when KSEM is disabled.
+
+| CLI Flag | Config Key | Default | Condition |
+|---|---|---|---|
+| `--event-v-high` | `event_v_high` | `253.0` V | EN 50160 `+10%` (`critical` $\ge 264.5\text{ V}$) |
+| `--event-v-low` | `event_v_low` | `207.0` V | EN 50160 `-10%` (`critical` $\le 184.0\text{ V}$) |
+| `--event-v-unbalance` | `event_v_unbalance` | `2.0` % | Phase voltage unbalance (`critical` $\ge 2\times$) |
+| `--event-f-high` | `event_f_high` | `50.20` Hz | VDE-AR-N 4105 (`critical` $\ge 50.50\text{ Hz}$) |
+| `--event-f-low` | `event_f_low` | `49.80` Hz | VDE-AR-N 4105 (`critical` $\le 49.50\text{ Hz}$) |
+| `--event-temp-high` | `event_temp_high` | `70.0` °C | Inverter cabinet / heatsink (`critical` $+10\text{ °C}$) |
+| `--max-events` | `max_events` | `10000` | FIFO ring-buffer limit (`0` = unlimited) |
+
+Discrete events (`inverter_fault` on SunSpec `Op_State = 7`, `battery_alarm` on Model 802 alarm, and `device_offline` on connection loss) are always logged with severity `critical`.
+
 ## Database Schema (SQLite)
 
-The database runs in **WAL mode** with schema version `PRAGMA user_version = 2` (automatically migrated in place from `v1` on startup):
+The database runs in **WAL mode** with schema version `PRAGMA user_version = 3` (automatically migrated in place from `v1`/`v2` on startup):
 
 ```sql
 PRAGMA journal_mode = WAL;
@@ -198,7 +220,7 @@ PRAGMA synchronous = NORMAL;
 PRAGMA temp_store = MEMORY;
 PRAGMA cache_size = -16000;
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;
 ```
 
 ### Tables
@@ -294,6 +316,27 @@ CREATE TABLE IF NOT EXISTS ksem_samples (
   rtt_ms REAL
 );
 CREATE INDEX IF NOT EXISTS idx_ksem_ts ON ksem_samples (ts_ms);
+
+-- Power-quality & system event recorder (raw pre-PT1 triggers + waveform trace)
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY,         -- Monotonic surrogate key (FIFO eviction)
+  event_uid TEXT UNIQUE NOT NULL, -- Idempotent upsert key
+  start_ts_ms INTEGER NOT NULL,   -- UTC Unix epoch in milliseconds
+  end_ts_ms INTEGER,              -- NULL while active
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL,           -- 'ksem' | 'inverter'
+  event_type TEXT NOT NULL,       -- 'over_voltage' | 'under_voltage' | ...
+  channel TEXT NOT NULL,          -- 'L1' | 'L2' | 'L3' | 'grid' | 'cabinet' | ...
+  severity TEXT NOT NULL,         -- 'warning' | 'critical'
+  threshold REAL,
+  trigger_value REAL,
+  peak_value REAL,
+  peak_ts_ms INTEGER,
+  unit TEXT,                      -- 'V' | 'Hz' | '%' | '°C' | ''
+  active INTEGER NOT NULL DEFAULT 1,
+  trace_json TEXT                 -- Compact [[ts_ms, value], ...] pre-/post-trigger trace
+);
+CREATE INDEX IF NOT EXISTS idx_events_start ON events (start_ts_ms);
 ```
 
 ### Notes
