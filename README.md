@@ -28,6 +28,19 @@ High-resolution real-time monitoring for **Kostal solar inverters** (PLENTICORE 
 
 ## Build
 
+Using the included [Makefile](Makefile) (builds the React frontend incrementally when sources change):
+
+```bash
+make              # frontend + Ada backend (dev)
+make release      # frontend + Ada backend (release)
+make frontend     # React dashboard only -> web/dist
+make backend      # Ada backend only -> bin/kostal_monitor
+make test         # build & run Ada unit/integration tests
+make clean        # remove build artifacts (keeps *.db and node_modules)
+```
+
+Or manually without `make`:
+
 ```bash
 # 1. Build React dashboard -> web/dist
 cd frontend
@@ -371,9 +384,10 @@ CREATE INDEX IF NOT EXISTS idx_events_start ON events (start_ts_ms);
 ## Tests
 
 ```bash
-alr exec -- gprbuild -j0 -p -P tests/kostal_monitor_tests.gpr
-./tests/bin/test_kostal_monitor
+make test
 ```
+
+(Equivalent to `alr exec -- gprbuild -j0 -p -P tests/kostal_monitor_tests.gpr && ./tests/bin/test_kostal_monitor`.)
 
 ## Systemd Service & Raspberry Pi Install
 
