@@ -373,6 +373,8 @@ See [deploy/kostal-monitor.service](deploy/kostal-monitor.service) and [kostal_m
 
 `aws=25.2.0` transitively depends on `libgpr=25.0.0` (via `gnatcoll~25.0.0`), which does not compile under GNAT 15/16 due to `time_t` runtime changes. Therefore `alire.toml` declares a project-local `gnat = "^14.0"` constraint without altering your global default compiler.
 
+GNAT 16 support via `aws=27.0.0` is tracked in [alire-project/alire-index#2162](https://github.com/alire-project/alire-index/pull/2162). Once merged, `alire.toml` can switch to `aws = "^27.0.0"` and remove `gnat = "^14.0"` (the application itself uses portable standard `Ada.Calendar` / `Ada.Real_Time` with no C `time_t` binding).
+
 ## License
 
 MIT License — see [LICENSE](LICENSE).
