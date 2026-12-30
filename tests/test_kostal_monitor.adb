@@ -8,8 +8,10 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;           use Ada.Text_IO;
 with Interfaces;            use Interfaces;
 
+with Ada_JSON;
 with Ada_Modbus;
 with Monitor.Database;
+with Monitor.JSON;
 with Monitor.Modbus_Kostal;
 with Monitor.Modbus_KSEM;
 with Monitor.Simulator;
@@ -159,31 +161,72 @@ procedure Test_Kostal_Monitor is
       end;
 
       declare
-         Hist : constant String := To_String
+         Hist_Str : constant String := To_String
            (Monitor.Database.Query_History_JSON
               (Tmp_DB, Base_Ts, Base_Ts + 10_000, Max_Buckets => 100));
-         MPPT : constant String := To_String
+         MPPT_Str : constant String := To_String
            (Monitor.Database.Query_MPPT_History_JSON
               (Tmp_DB, Base_Ts, Base_Ts + 10_000, Max_Buckets => 100));
-         Ph   : constant String := To_String
+         Ph_Str   : constant String := To_String
            (Monitor.Database.Query_KSEM_Phases_JSON
               (Tmp_DB, Base_Ts, Base_Ts + 10_000, Max_Buckets => 100));
-         Sum  : constant String := To_String
+         Sum_Str  : constant String := To_String
            (Monitor.Database.Query_Energy_Summary_JSON (Tmp_DB, 7));
-         CSV  : constant String := To_String
+         CSV      : constant String := To_String
            (Monitor.Database.Export_CSV
               (Tmp_DB, Monitor.Database.Table_KSEM, Base_Ts, Base_Ts + 10_000));
+
+         Hist_Res : constant Ada_JSON.Read_Result := Ada_JSON.Read (Hist_Str);
+         MPPT_Res : constant Ada_JSON.Read_Result := Ada_JSON.Read (MPPT_Str);
+         Ph_Res   : constant Ada_JSON.Read_Result := Ada_JSON.Read (Ph_Str);
+         Sum_Res  : constant Ada_JSON.Read_Result := Ada_JSON.Read (Sum_Str);
       begin
-         Assert (Contains (Hist, """bucket_ms"":1"), "Short history uses raw 1ms buckets");
-         Assert (Contains (Hist, """pv_w"":3250.0"), "History contains inverter PV power");
-         Assert (Contains (Hist, """grid_w"":-1150.0"), "History contains KSEM grid power");
-         Assert (Contains (MPPT, """1"":[") and then Contains (MPPT, """2"":["),
-                 "MPPT history contains strings 1 and 2");
-         Assert (Contains (Ph, """l1_w"":-400.0") and then Contains (Ph, """l3_v"":230.0"),
-                 "KSEM phases JSON contains L1/L3 data");
-         Assert (Contains (Sum, """yield_kwh"":1.000"), "Energy summary yield delta = 1.000 kWh");
-         Assert (Contains (Sum, """export_kwh"":1.200"), "Energy summary export delta = 1.200 kWh");
-         Assert (Contains (Sum, """import_kwh"":0.400"), "Energy summary import delta = 0.400 kWh");
+         Assert (Hist_Res.Success, "History JSON parses with Ada_JSON");
+         Assert (Ada_JSON.Int_64'(Ada_JSON.Get (Hist_Res.Value, "bucket_ms")) = 1,
+                 "Short history uses raw 1ms buckets");
+         declare
+            Pts : constant Ada_JSON.JSON_Array := Ada_JSON.Get (Hist_Res.Value, "points");
+            P0  : Ada_JSON.JSON_Value;
+         begin
+            Assert (Ada_JSON.Length (Pts) = 5, "History has 5 points");
+            P0 := Ada_JSON.Get (Pts, 1);
+            Assert (abs (Long_Float'(Ada_JSON.Get (P0, "pv_w")) - 3250.0) < 0.01,
+                    "History contains inverter PV power 3250.0");
+            Assert (abs (Long_Float'(Ada_JSON.Get (P0, "grid_w")) - (-1150.0)) < 0.01,
+                    "History contains KSEM grid power -1150.0");
+         end;
+
+         Assert (MPPT_Res.Success, "MPPT history JSON parses with Ada_JSON");
+         declare
+            Strs : constant Ada_JSON.JSON_Value := Ada_JSON.Get (MPPT_Res.Value, "strings");
+         begin
+            Assert (Ada_JSON.Has_Field (Strs, "1") and then Ada_JSON.Has_Field (Strs, "2"),
+                    "MPPT history contains strings 1 and 2");
+         end;
+
+         Assert (Ph_Res.Success, "KSEM phases JSON parses with Ada_JSON");
+         declare
+            Pts : constant Ada_JSON.JSON_Array := Ada_JSON.Get (Ph_Res.Value, "points");
+            P0  : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Pts, 1);
+         begin
+            Assert (abs (Long_Float'(Ada_JSON.Get (P0, "l1_w")) - (-400.0)) < 0.01
+                    and then abs (Long_Float'(Ada_JSON.Get (P0, "l3_v")) - 230.0) < 0.01,
+                    "KSEM phases JSON contains L1/L3 data");
+         end;
+
+         Assert (Sum_Res.Success, "Energy summary JSON parses with Ada_JSON");
+         declare
+            Days_Arr : constant Ada_JSON.JSON_Array := Ada_JSON.Get (Sum_Res.Value, "days");
+            D0       : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Days_Arr, 1);
+         begin
+            Assert (abs (Long_Float'(Ada_JSON.Get (D0, "yield_kwh")) - 1.0) < 0.001,
+                    "Energy summary yield delta = 1.000 kWh");
+            Assert (abs (Long_Float'(Ada_JSON.Get (D0, "export_kwh")) - 1.2) < 0.001,
+                    "Energy summary export delta = 1.200 kWh");
+            Assert (abs (Long_Float'(Ada_JSON.Get (D0, "import_kwh")) - 0.4) < 0.001,
+                    "Energy summary import delta = 0.400 kWh");
+         end;
+
          Assert (Contains (CSV, "ts_ms,total_power_w"), "CSV export has expected header");
          Assert (Contains (CSV, "-1150.000"), "CSV export contains sample value");
       end;
@@ -252,13 +295,30 @@ procedure Test_Kostal_Monitor is
       Monitor.Database.Close_Writer (W);
 
       declare
-         D : constant Derived_Metrics := Compute_Derived (Inv_S, K_S);
-         S : constant DB_Stats := Monitor.Database.Get_DB_Stats (Tmp_DB);
+         D    : constant Derived_Metrics := Compute_Derived (Inv_S, K_S);
+         S    : constant DB_Stats := Monitor.Database.Get_DB_Stats (Tmp_DB);
+         Snap : Live_Snapshot;
       begin
          Assert (D.PV_Power_W > 100.0, "Derived PV power > 100 W");
          Assert (D.Home_Consumption_W > 0.0, "Derived home consumption > 0 W");
          Assert (S.Inverter_Rows = 1 and then S.KSEM_Rows = 1 and then S.MPPT_Rows = 3,
                  "Simulator samples persisted cleanly to SQLite");
+
+         Snap.Inverter  := Inv_S;
+         Snap.KSEM      := K_S;
+         Snap.Inv_Meta  := Inv_Info.Meta;
+         Snap.KSEM_Meta := K_Info.Meta;
+         Snap.Derived   := D;
+         declare
+            Live_Res : constant Ada_JSON.Read_Result :=
+              Ada_JSON.Read (Monitor.JSON.Live_Snapshot_JSON (Snap));
+         begin
+            Assert (Live_Res.Success, "Live snapshot JSON parses with Ada_JSON");
+            Assert (Ada_JSON.Has_Field (Live_Res.Value, "inverter")
+                    and then Ada_JSON.Has_Field (Live_Res.Value, "ksem")
+                    and then Ada_JSON.Has_Field (Live_Res.Value, "derived"),
+                    "Live snapshot JSON contains inverter, ksem, derived");
+         end;
       end;
 
       Monitor.Simulator.Stop;

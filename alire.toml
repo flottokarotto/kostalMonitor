@@ -32,3 +32,9 @@ ada_sqlite_thin = { url='https://github.com/flottokarotto/ada-sqlite-thin' }
 
 [[depends-on]]
 aws = "^25.2.0"
+
+[[depends-on]]
+ada_json = "~0.2.0"
+
+[[pins]]
+ada_json = { url='https://github.com/flottokarotto/ada-json' }

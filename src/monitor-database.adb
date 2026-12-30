@@ -4,6 +4,10 @@
 
 with Ada.Containers.Vectors;
 with Ada.Directories;
+with Ada.Long_Float_Text_IO;
+with Ada.Strings;
+with Ada.Strings.Fixed;
+with Ada_JSON;
 with Interfaces;
 with Monitor.JSON;
 
@@ -52,17 +56,40 @@ package body Monitor.Database is
       return Column (Stmt, Col);
    end Col_I64;
 
-   function Opt_Col_JSON
-     (Stmt     : Sql_Statement;
+   procedure Set_Opt_Col
+     (Obj      : Ada_JSON.JSON_Value;
+      Name     : String;
+      Stmt     : Sql_Statement;
       Col      : Natural;
-      Decimals : Natural := 1) return String
+      Decimals : Natural := 1)
    is
    begin
       if Is_Null (Stmt, Col) then
-         return "null";
+         Ada_JSON.Set_Field (Obj, Name, Ada_JSON.JSON_Null);
+      else
+         Monitor.JSON.Set_Safe_Double (Obj, Name, Column (Stmt, Col), Decimals);
       end if;
-      return Monitor.JSON.Fmt_Double (Column (Stmt, Col), Decimals);
-   end Opt_Col_JSON;
+   end Set_Opt_Col;
+
+   function Fmt_CSV_I64 (Val : Integer_64) return String is
+     (Ada.Strings.Fixed.Trim (Val'Image, Ada.Strings.Both));
+
+   function Fmt_CSV_Double (Val : IEEE_Float_64; Decimals : Natural := 3) return String is
+      LF : constant Long_Float := Long_Float (Val);
+   begin
+      if not Val'Valid or else abs (LF) > 1.0E18 then
+         return "";
+      end if;
+      declare
+         Buf : String (1 .. 64);
+      begin
+         Ada.Long_Float_Text_IO.Put (Buf, LF, Aft => Decimals, Exp => 0);
+         return Ada.Strings.Fixed.Trim (Buf, Ada.Strings.Both);
+      end;
+   exception
+      when Constraint_Error =>
+         return "";
+   end Fmt_CSV_Double;
 
    procedure Open_Read_Only (DB : out DB_Descriptor; DB_Path : String) is
    begin
@@ -540,21 +567,21 @@ package body Monitor.Database is
       Finalize (Stmt);
       Close (DB);
 
-      --  Merge ordered streams into JSON
-      Append (Out_S, "{""from_ms"":" & Monitor.JSON.Fmt_I64 (From_Ms)
-        & ",""to_ms"":" & Monitor.JSON.Fmt_I64 (To_Ms)
-        & ",""bucket_ms"":" & Monitor.JSON.Fmt_I64 (Bucket_Ms)
-        & ",""points"":[");
-
+      --  Merge ordered streams into JSON using Ada_JSON
       declare
+         Root   : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+         Points : Ada_JSON.JSON_Array := Ada_JSON.Empty_Array;
          I         : Positive := 1;
          K         : Positive := 1;
          Last_AC   : IEEE_Float_64 := 0.0;
          Last_Grid : IEEE_Float_64 := 0.0;
          Have_Inv  : Boolean := False;
          Have_KSEM : Boolean := False;
-         First     : Boolean := True;
       begin
+         Ada_JSON.Set_Field (Root, "from_ms", Ada_JSON.Int_64 (From_Ms));
+         Ada_JSON.Set_Field (Root, "to_ms", Ada_JSON.Int_64 (To_Ms));
+         Ada_JSON.Set_Field (Root, "bucket_ms", Ada_JSON.Int_64 (Bucket_Ms));
+
          while I <= Inv_List.Last_Index or else K <= KSEM_List.Last_Index loop
             declare
                Take_I  : Boolean := False;
@@ -564,6 +591,7 @@ package body Monitor.Database is
                KSEM_B  : KSEM_Bucket;
                Home_W  : IEEE_Float_64;
                Freq    : IEEE_Float_64;
+               Pt      : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
             begin
                if I <= Inv_List.Last_Index and then K <= KSEM_List.Last_Index then
                   if Inv_List (I).Ts_Ms = KSEM_List (K).Ts_Ms then
@@ -603,30 +631,55 @@ package body Monitor.Database is
                         elsif Take_I then Inv_B.Freq_Hz
                         else 0.0);
 
-               if not First then
-                  Append (Out_S, ",");
+               Ada_JSON.Set_Field (Pt, "ts_ms", Ada_JSON.Int_64 (Ts));
+               if Take_I then
+                  Monitor.JSON.Set_Safe_Double (Pt, "pv_w", Inv_B.DC_W, 1);
+                  Monitor.JSON.Set_Safe_Double (Pt, "ac_w", Inv_B.AC_W, 1);
+                  Monitor.JSON.Set_Safe_Double (Pt, "pv_min_w", Inv_B.DC_Min_W, 1);
+                  Monitor.JSON.Set_Safe_Double (Pt, "pv_max_w", Inv_B.DC_Max_W, 1);
+                  if Inv_B.Has_Bat then
+                     Monitor.JSON.Set_Safe_Double (Pt, "bat_w", Inv_B.Bat_W, 1);
+                     Monitor.JSON.Set_Safe_Double (Pt, "bat_soc", Inv_B.Bat_SOC, 1);
+                  else
+                     Ada_JSON.Set_Field (Pt, "bat_w", Ada_JSON.JSON_Null);
+                     Ada_JSON.Set_Field (Pt, "bat_soc", Ada_JSON.JSON_Null);
+                  end if;
+                  Monitor.JSON.Set_Safe_Double (Pt, "temp_c", Inv_B.Temp_C, 1);
+               else
+                  Ada_JSON.Set_Field (Pt, "pv_w", Ada_JSON.JSON_Null);
+                  Ada_JSON.Set_Field (Pt, "ac_w", Ada_JSON.JSON_Null);
+                  Ada_JSON.Set_Field (Pt, "pv_min_w", Ada_JSON.JSON_Null);
+                  Ada_JSON.Set_Field (Pt, "pv_max_w", Ada_JSON.JSON_Null);
+                  Ada_JSON.Set_Field (Pt, "bat_w", Ada_JSON.JSON_Null);
+                  Ada_JSON.Set_Field (Pt, "bat_soc", Ada_JSON.JSON_Null);
+                  Ada_JSON.Set_Field (Pt, "temp_c", Ada_JSON.JSON_Null);
                end if;
-               First := False;
 
-               Append (Out_S, "{""ts_ms"":" & Monitor.JSON.Fmt_I64 (Ts));
-               Append (Out_S, ",""pv_w"":" & (if Take_I then Monitor.JSON.Fmt_Double (Inv_B.DC_W, 1) else "null"));
-               Append (Out_S, ",""ac_w"":" & (if Take_I then Monitor.JSON.Fmt_Double (Inv_B.AC_W, 1) else "null"));
-               Append (Out_S, ",""pv_min_w"":" & (if Take_I then Monitor.JSON.Fmt_Double (Inv_B.DC_Min_W, 1) else "null"));
-               Append (Out_S, ",""pv_max_w"":" & (if Take_I then Monitor.JSON.Fmt_Double (Inv_B.DC_Max_W, 1) else "null"));
-               Append (Out_S, ",""bat_w"":" & (if Take_I and then Inv_B.Has_Bat then Monitor.JSON.Fmt_Double (Inv_B.Bat_W, 1) else "null"));
-               Append (Out_S, ",""bat_soc"":" & (if Take_I and then Inv_B.Has_Bat then Monitor.JSON.Fmt_Double (Inv_B.Bat_SOC, 1) else "null"));
-               Append (Out_S, ",""temp_c"":" & (if Take_I then Monitor.JSON.Fmt_Double (Inv_B.Temp_C, 1) else "null"));
-               Append (Out_S, ",""grid_w"":" & (if Take_K then Monitor.JSON.Fmt_Double (KSEM_B.Grid_W, 1) else "null"));
-               Append (Out_S, ",""grid_min_w"":" & (if Take_K then Monitor.JSON.Fmt_Double (KSEM_B.Grid_Min_W, 1) else "null"));
-               Append (Out_S, ",""grid_max_w"":" & (if Take_K then Monitor.JSON.Fmt_Double (KSEM_B.Grid_Max_W, 1) else "null"));
-               Append (Out_S, ",""home_w"":" & Monitor.JSON.Fmt_Double (Home_W, 1));
-               Append (Out_S, ",""freq_hz"":" & (if Freq > 0.0 then Monitor.JSON.Fmt_Double (Freq, 3) else "null"));
-               Append (Out_S, "}");
+               if Take_K then
+                  Monitor.JSON.Set_Safe_Double (Pt, "grid_w", KSEM_B.Grid_W, 1);
+                  Monitor.JSON.Set_Safe_Double (Pt, "grid_min_w", KSEM_B.Grid_Min_W, 1);
+                  Monitor.JSON.Set_Safe_Double (Pt, "grid_max_w", KSEM_B.Grid_Max_W, 1);
+               else
+                  Ada_JSON.Set_Field (Pt, "grid_w", Ada_JSON.JSON_Null);
+                  Ada_JSON.Set_Field (Pt, "grid_min_w", Ada_JSON.JSON_Null);
+                  Ada_JSON.Set_Field (Pt, "grid_max_w", Ada_JSON.JSON_Null);
+               end if;
+
+               Monitor.JSON.Set_Safe_Double (Pt, "home_w", Home_W, 1);
+               if Freq > 0.0 then
+                  Monitor.JSON.Set_Safe_Double (Pt, "freq_hz", Freq, 3);
+               else
+                  Ada_JSON.Set_Field (Pt, "freq_hz", Ada_JSON.JSON_Null);
+               end if;
+
+               Ada_JSON.Append (Points, Pt);
             end;
          end loop;
+
+         Ada_JSON.Set_Field (Root, "points", Points);
+         Out_S := Ada_JSON.Write (Root, Compact => True);
       end;
 
-      Append (Out_S, "]}");
       return Out_S;
    exception
       when others =>
@@ -645,14 +698,15 @@ package body Monitor.Database is
       To_Ms       : Monitor.Time.Timestamp_Ms;
       Max_Buckets : Positive := 300) return Unbounded_String
    is
-      DB        : DB_Descriptor := null;
-      Stmt      : Sql_Statement := null;
-      Span_Ms   : constant Integer_64 := Integer_64'Max (1, To_Ms - From_Ms);
-      Bucket_Ms : constant Integer_64 := Integer_64'Max (1, Span_Ms / Integer_64 (Max_Buckets));
-      Out_S     : Unbounded_String;
-      Cur_ID    : Integer := -1;
-      First_Str : Boolean := True;
-      First_Pt  : Boolean := True;
+      DB          : DB_Descriptor := null;
+      Stmt        : Sql_Statement := null;
+      Span_Ms     : constant Integer_64 := Integer_64'Max (1, To_Ms - From_Ms);
+      Bucket_Ms   : constant Integer_64 := Integer_64'Max (1, Span_Ms / Integer_64 (Max_Buckets));
+      Root        : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+      Strings_Obj : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+      Cur_Arr     : Ada_JSON.JSON_Array := Ada_JSON.Empty_Array;
+      Cur_ID      : Integer := -1;
+      Has_Cur     : Boolean := False;
    begin
       Open_Read_Only (DB, DB_Path);
       Prepare
@@ -667,45 +721,45 @@ package body Monitor.Database is
       Bind (Stmt, 3, From_Ms);
       Bind (Stmt, 4, To_Ms);
 
-      Append (Out_S, "{""from_ms"":" & Monitor.JSON.Fmt_I64 (From_Ms)
-        & ",""to_ms"":" & Monitor.JSON.Fmt_I64 (To_Ms)
-        & ",""bucket_ms"":" & Monitor.JSON.Fmt_I64 (Bucket_Ms)
-        & ",""strings"":{");
+      Ada_JSON.Set_Field (Root, "from_ms", Ada_JSON.Int_64 (From_Ms));
+      Ada_JSON.Set_Field (Root, "to_ms", Ada_JSON.Int_64 (To_Ms));
+      Ada_JSON.Set_Field (Root, "bucket_ms", Ada_JSON.Int_64 (Bucket_Ms));
 
       while Step (Stmt) = SQLITE_ROW loop
          declare
             SID : constant Integer := Column (Stmt, 0);
+            Pt  : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
          begin
             if SID /= Cur_ID then
-               if not First_Str then
-                  Append (Out_S, "],");
+               if Has_Cur then
+                  Ada_JSON.Set_Field
+                    (Strings_Obj,
+                     Ada.Strings.Fixed.Trim (Cur_ID'Image, Ada.Strings.Both),
+                     Cur_Arr);
                end if;
-               First_Str := False;
-               First_Pt  := True;
-               Cur_ID    := SID;
-               Append (Out_S, Monitor.JSON.Quote (Monitor.JSON.Fmt_Int (SID)) & ":[");
+               Cur_ID  := SID;
+               Has_Cur := True;
+               Cur_Arr := Ada_JSON.Empty_Array;
             end if;
-            if not First_Pt then
-               Append (Out_S, ",");
-            end if;
-            First_Pt := False;
-            Append
-              (Out_S,
-               "{""ts_ms"":" & Monitor.JSON.Fmt_I64 (Col_I64 (Stmt, 1))
-               & ",""voltage_v"":" & Opt_Col_JSON (Stmt, 2, 1)
-               & ",""current_a"":" & Opt_Col_JSON (Stmt, 3, 2)
-               & ",""power_w"":" & Opt_Col_JSON (Stmt, 4, 1) & "}");
+            Ada_JSON.Set_Field (Pt, "ts_ms", Ada_JSON.Int_64 (Col_I64 (Stmt, 1)));
+            Set_Opt_Col (Pt, "voltage_v", Stmt, 2, 1);
+            Set_Opt_Col (Pt, "current_a", Stmt, 3, 2);
+            Set_Opt_Col (Pt, "power_w", Stmt, 4, 1);
+            Ada_JSON.Append (Cur_Arr, Pt);
          end;
       end loop;
 
-      if not First_Str then
-         Append (Out_S, "]");
+      if Has_Cur then
+         Ada_JSON.Set_Field
+           (Strings_Obj,
+            Ada.Strings.Fixed.Trim (Cur_ID'Image, Ada.Strings.Both),
+            Cur_Arr);
       end if;
-      Append (Out_S, "}}");
+      Ada_JSON.Set_Field (Root, "strings", Strings_Obj);
 
       Finalize (Stmt);
       Close (DB);
-      return Out_S;
+      return Ada_JSON.Write (Root, Compact => True);
    exception
       when others =>
          Finalize (Stmt);
@@ -727,8 +781,8 @@ package body Monitor.Database is
       Stmt      : Sql_Statement := null;
       Span_Ms   : constant Integer_64 := Integer_64'Max (1, To_Ms - From_Ms);
       Bucket_Ms : constant Integer_64 := Integer_64'Max (1, Span_Ms / Integer_64 (Max_Buckets));
-      Out_S     : Unbounded_String;
-      First     : Boolean := True;
+      Root      : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+      Points    : Ada_JSON.JSON_Array := Ada_JSON.Empty_Array;
    begin
       Open_Read_Only (DB, DB_Path);
       Prepare
@@ -746,39 +800,37 @@ package body Monitor.Database is
       Bind (Stmt, 3, From_Ms);
       Bind (Stmt, 4, To_Ms);
 
-      Append (Out_S, "{""from_ms"":" & Monitor.JSON.Fmt_I64 (From_Ms)
-        & ",""to_ms"":" & Monitor.JSON.Fmt_I64 (To_Ms)
-        & ",""bucket_ms"":" & Monitor.JSON.Fmt_I64 (Bucket_Ms)
-        & ",""points"":[");
+      Ada_JSON.Set_Field (Root, "from_ms", Ada_JSON.Int_64 (From_Ms));
+      Ada_JSON.Set_Field (Root, "to_ms", Ada_JSON.Int_64 (To_Ms));
+      Ada_JSON.Set_Field (Root, "bucket_ms", Ada_JSON.Int_64 (Bucket_Ms));
 
       while Step (Stmt) = SQLITE_ROW loop
-         if not First then
-            Append (Out_S, ",");
-         end if;
-         First := False;
-         Append
-           (Out_S,
-            "{""ts_ms"":" & Monitor.JSON.Fmt_I64 (Col_I64 (Stmt, 0))
-            & ",""total_w"":" & Opt_Col_JSON (Stmt, 1, 1)
-            & ",""l1_w"":" & Opt_Col_JSON (Stmt, 2, 1)
-            & ",""l2_w"":" & Opt_Col_JSON (Stmt, 3, 1)
-            & ",""l3_w"":" & Opt_Col_JSON (Stmt, 4, 1)
-            & ",""l1_v"":" & Opt_Col_JSON (Stmt, 5, 1)
-            & ",""l2_v"":" & Opt_Col_JSON (Stmt, 6, 1)
-            & ",""l3_v"":" & Opt_Col_JSON (Stmt, 7, 1)
-            & ",""l1_a"":" & Opt_Col_JSON (Stmt, 8, 2)
-            & ",""l2_a"":" & Opt_Col_JSON (Stmt, 9, 2)
-            & ",""l3_a"":" & Opt_Col_JSON (Stmt, 10, 2)
-            & ",""freq_hz"":" & Opt_Col_JSON (Stmt, 11, 3)
-            & ",""va"":" & Opt_Col_JSON (Stmt, 12, 1)
-            & ",""var"":" & Opt_Col_JSON (Stmt, 13, 1)
-            & ",""pf"":" & Opt_Col_JSON (Stmt, 14, 3) & "}");
+         declare
+            Pt : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+         begin
+            Ada_JSON.Set_Field (Pt, "ts_ms", Ada_JSON.Int_64 (Col_I64 (Stmt, 0)));
+            Set_Opt_Col (Pt, "total_w", Stmt, 1, 1);
+            Set_Opt_Col (Pt, "l1_w", Stmt, 2, 1);
+            Set_Opt_Col (Pt, "l2_w", Stmt, 3, 1);
+            Set_Opt_Col (Pt, "l3_w", Stmt, 4, 1);
+            Set_Opt_Col (Pt, "l1_v", Stmt, 5, 1);
+            Set_Opt_Col (Pt, "l2_v", Stmt, 6, 1);
+            Set_Opt_Col (Pt, "l3_v", Stmt, 7, 1);
+            Set_Opt_Col (Pt, "l1_a", Stmt, 8, 2);
+            Set_Opt_Col (Pt, "l2_a", Stmt, 9, 2);
+            Set_Opt_Col (Pt, "l3_a", Stmt, 10, 2);
+            Set_Opt_Col (Pt, "freq_hz", Stmt, 11, 3);
+            Set_Opt_Col (Pt, "va", Stmt, 12, 1);
+            Set_Opt_Col (Pt, "var", Stmt, 13, 1);
+            Set_Opt_Col (Pt, "pf", Stmt, 14, 3);
+            Ada_JSON.Append (Points, Pt);
+         end;
       end loop;
 
-      Append (Out_S, "]}");
+      Ada_JSON.Set_Field (Root, "points", Points);
       Finalize (Stmt);
       Close (DB);
-      return Out_S;
+      return Ada_JSON.Write (Root, Compact => True);
    exception
       when others =>
          Finalize (Stmt);
@@ -808,7 +860,6 @@ package body Monitor.Database is
       Cutoff_Ms : constant Integer_64 :=
         Monitor.Time.Now_Ms - Integer_64 (Days) * 86_400_000;
       Rows      : Day_Vec.Vector;
-      Out_S     : Unbounded_String;
 
       procedure Upsert_Day
         (Day_Str : String;
@@ -918,25 +969,31 @@ package body Monitor.Database is
          end loop;
       end if;
 
-      Append (Out_S, "{""totals"":{""yield_kwh"":" & Monitor.JSON.Fmt_Double (Total_Yield, 2)
-        & ",""import_kwh"":" & Monitor.JSON.Fmt_Double (Total_Import, 2)
-        & ",""export_kwh"":" & Monitor.JSON.Fmt_Double (Total_Export, 2)
-        & "},""days"":[");
+      declare
+         Root   : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+         Totals : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+         Days_A : Ada_JSON.JSON_Array := Ada_JSON.Empty_Array;
+      begin
+         Monitor.JSON.Set_Safe_Double (Totals, "yield_kwh", Total_Yield, 2);
+         Monitor.JSON.Set_Safe_Double (Totals, "import_kwh", Total_Import, 2);
+         Monitor.JSON.Set_Safe_Double (Totals, "export_kwh", Total_Export, 2);
+         Ada_JSON.Set_Field (Root, "totals", Totals);
 
-      for I in 1 .. Rows.Last_Index loop
-         if I > 1 then
-            Append (Out_S, ",");
-         end if;
-         Append
-           (Out_S,
-            "{""date"":" & Monitor.JSON.Quote (Rows (I).Date)
-            & ",""yield_kwh"":" & Monitor.JSON.Fmt_Double (Rows (I).Yield_KWh, 3)
-            & ",""import_kwh"":" & Monitor.JSON.Fmt_Double (Rows (I).Import_KWh, 3)
-            & ",""export_kwh"":" & Monitor.JSON.Fmt_Double (Rows (I).Export_KWh, 3) & "}");
-      end loop;
+         for I in 1 .. Rows.Last_Index loop
+            declare
+               D_Obj : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+            begin
+               Ada_JSON.Set_Field (D_Obj, "date", Rows (I).Date);
+               Monitor.JSON.Set_Safe_Double (D_Obj, "yield_kwh", Rows (I).Yield_KWh, 3);
+               Monitor.JSON.Set_Safe_Double (D_Obj, "import_kwh", Rows (I).Import_KWh, 3);
+               Monitor.JSON.Set_Safe_Double (D_Obj, "export_kwh", Rows (I).Export_KWh, 3);
+               Ada_JSON.Append (Days_A, D_Obj);
+            end;
+         end loop;
 
-      Append (Out_S, "]}");
-      return Out_S;
+         Ada_JSON.Set_Field (Root, "days", Days_A);
+         return Ada_JSON.Write (Root, Compact => True);
+      end;
    exception
       when others =>
          Finalize (Stmt);
@@ -1009,9 +1066,9 @@ package body Monitor.Database is
             if not Is_Null (Stmt, C) then
                case Column_Type (Stmt, C) is
                   when SQLITE_INTEGER =>
-                     Append (Out_S, Monitor.JSON.Fmt_I64 (Column (Stmt, C)));
+                     Append (Out_S, Fmt_CSV_I64 (Column (Stmt, C)));
                   when SQLITE_FLOAT =>
-                     Append (Out_S, Monitor.JSON.Fmt_Double (Column (Stmt, C), 3));
+                     Append (Out_S, Fmt_CSV_Double (Column (Stmt, C), 3));
                   when SQLITE_TEXT =>
                      Append (Out_S, String'(Column (Stmt, C)));
                   when others =>

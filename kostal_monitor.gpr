@@ -1,5 +1,6 @@
 with "adamodbus.gpr";
 with "ada_sqlite_thin.gpr";
+with "ada_json.gpr";
 with "aws.gpr";
 
 project Kostal_Monitor is

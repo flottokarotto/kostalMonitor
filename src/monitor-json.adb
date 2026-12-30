@@ -1,319 +1,279 @@
---  Monitor.JSON - Implementation
+--  Monitor.JSON - Implementation using Ada_JSON
 --  Copyright (c) 2026 Florian Fischer
 --  SPDX-License-Identifier: MIT
 
-with Ada.Float_Text_IO;
-with Ada.Long_Float_Text_IO;
-with Ada.Strings;
-with Ada.Strings.Fixed;
-
 package body Monitor.JSON is
 
-   HEX : constant String := "0123456789abcdef";
+   use Ada_JSON;
+   use type Interfaces.Unsigned_64;
 
-   -------------------
-   -- Escape_String --
-   -------------------
-
-   function Escape_String (S : String) return String is
-      Buf : Unbounded_String;
+   function Round_To (Val : Long_Float; Decimals : Natural) return Long_Float is
+      Scale : Long_Float := 1.0;
    begin
-      for C of S loop
-         case C is
-            when '"'  => Append (Buf, "\""");
-            when '\'  => Append (Buf, "\\");
-            when ASCII.BS => Append (Buf, "\b");
-            when ASCII.FF => Append (Buf, "\f");
-            when ASCII.LF => Append (Buf, "\n");
-            when ASCII.CR => Append (Buf, "\r");
-            when ASCII.HT => Append (Buf, "\t");
-            when others =>
-               if Character'Pos (C) < 32 then
-                  declare
-                     Code : constant Natural := Character'Pos (C);
-                  begin
-                     Append
-                       (Buf,
-                        "\u00" & HEX (HEX'First + Code / 16)
-                               & HEX (HEX'First + Code mod 16));
-                  end;
-               else
-                  Append (Buf, C);
-               end if;
-         end case;
+      for I in 1 .. Decimals loop
+         Scale := Scale * 10.0;
       end loop;
-      return To_String (Buf);
-   end Escape_String;
+      return Long_Float'Rounding (Val * Scale) / Scale;
+   end Round_To;
 
-   -----------
-   -- Quote --
-   -----------
+   ---------------------
+   -- Set_Safe_Double --
+   ---------------------
 
-   function Quote (S : String) return String is
-     ('"' & Escape_String (S) & '"');
-
-   function Quote (U : Unbounded_String) return String is
-     ('"' & Escape_String (To_String (U)) & '"');
-
-   ---------------
-   -- Fmt_Float --
-   ---------------
-
-   function Fmt_Float (Val : Float; Decimals : Natural := 2) return String is
-   begin
-      if not Val'Valid then
-         return "null";
-      end if;
-      if abs (Val) > 1.0E18 then
-         return "null";
-      end if;
-      declare
-         Buf : String (1 .. 48);
-      begin
-         Ada.Float_Text_IO.Put (Buf, Val, Aft => Decimals, Exp => 0);
-         return Ada.Strings.Fixed.Trim (Buf, Ada.Strings.Both);
-      end;
-   exception
-      when Constraint_Error =>
-         return "null";
-   end Fmt_Float;
-
-   ----------------
-   -- Fmt_Double --
-   ----------------
-
-   function Fmt_Double
-     (Val      : Interfaces.IEEE_Float_64;
-      Decimals : Natural := 2) return String
+   procedure Set_Safe_Double
+     (Obj      : JSON_Value;
+      Name     : String;
+      Val      : Interfaces.IEEE_Float_64;
+      Decimals : Natural := 2)
    is
       LF : constant Long_Float := Long_Float (Val);
    begin
-      if not Val'Valid then
-         return "null";
+      if not Val'Valid or else abs (LF) > 1.0E18 then
+         Set_Field (Obj, Name, JSON_Null);
+      else
+         Set_Field (Obj, Name, Round_To (LF, Decimals));
       end if;
-      if abs (LF) > 1.0E18 then
-         return "null";
-      end if;
-      declare
-         Buf : String (1 .. 64);
-      begin
-         Ada.Long_Float_Text_IO.Put (Buf, LF, Aft => Decimals, Exp => 0);
-         return Ada.Strings.Fixed.Trim (Buf, Ada.Strings.Both);
-      end;
    exception
       when Constraint_Error =>
-         return "null";
-   end Fmt_Double;
+         Set_Field (Obj, Name, JSON_Null);
+   end Set_Safe_Double;
 
-   -------------
-   -- Fmt_I64 --
-   -------------
+   --------------------
+   -- Set_Safe_Float --
+   --------------------
 
-   function Fmt_I64 (Val : Interfaces.Integer_64) return String is
-     (Ada.Strings.Fixed.Trim (Val'Image, Ada.Strings.Both));
-
-   -------------
-   -- Fmt_U64 --
-   -------------
-
-   function Fmt_U64 (Val : Interfaces.Unsigned_64) return String is
-     (Ada.Strings.Fixed.Trim (Val'Image, Ada.Strings.Both));
-
-   -------------
-   -- Fmt_Int --
-   -------------
-
-   function Fmt_Int (Val : Integer) return String is
-     (Ada.Strings.Fixed.Trim (Val'Image, Ada.Strings.Both));
-
-   --------------
-   -- Fmt_Bool --
-   --------------
-
-   function Fmt_Bool (Val : Boolean) return String is
-     (if Val then "true" else "false");
-
-   ----------------------
-   -- Device_Meta_JSON --
-   ----------------------
-
-   function Device_Meta_JSON (Meta : Device_Metadata) return String is
+   procedure Set_Safe_Float
+     (Obj      : JSON_Value;
+      Name     : String;
+      Val      : Float;
+      Decimals : Natural := 2)
+   is
    begin
-      return "{"
-        & """role"":" & Quote (Meta.Role)
-        & ",""host"":" & Quote (Meta.Host)
-        & ",""port"":" & Fmt_Int (Meta.Port)
-        & ",""unit_id"":" & Fmt_Int (Meta.Unit_Id)
-        & ",""manufacturer"":" & Quote (Meta.Manufacturer)
-        & ",""model"":" & Quote (Meta.Model)
-        & ",""serial"":" & Quote (Meta.Serial)
-        & ",""firmware"":" & Quote (Meta.Firmware)
-        & ",""models"":" & Quote (Meta.Models_CSV)
-        & ",""discovered"":" & Fmt_Bool (Meta.Discovered)
-        & ",""updated_ms"":" & Fmt_I64 (Meta.Updated_Ms)
-        & "}";
-   end Device_Meta_JSON;
+      if not Val'Valid or else abs (Val) > 1.0E18 then
+         Set_Field (Obj, Name, JSON_Null);
+      else
+         Set_Field (Obj, Name, Round_To (Long_Float (Val), Decimals));
+      end if;
+   exception
+      when Constraint_Error =>
+         Set_Field (Obj, Name, JSON_Null);
+   end Set_Safe_Float;
 
-   -----------------------
-   -- Poller_Stats_JSON --
-   -----------------------
+   -------------
+   -- Set_U64 --
+   -------------
 
-   function Poller_Stats_JSON (Stats : Poller_Stats) return String is
+   procedure Set_U64
+     (Obj  : JSON_Value;
+      Name : String;
+      Val  : Interfaces.Unsigned_64)
+   is
+      Max_I64 : constant Interfaces.Unsigned_64 :=
+        Interfaces.Unsigned_64 (Int_64'Last);
    begin
-      return "{"
-        & """enabled"":" & Fmt_Bool (Stats.Enabled)
-        & ",""connected"":" & Fmt_Bool (Stats.Connected)
-        & ",""total_polls"":" & Fmt_U64 (Stats.Total_Polls)
-        & ",""error_count"":" & Fmt_U64 (Stats.Error_Count)
-        & ",""last_poll_ms"":" & Fmt_I64 (Stats.Last_Poll_Ms)
-        & ",""last_rtt_ms"":" & Fmt_Float (Stats.Last_RTT_Ms, 1)
-        & ",""effective_hz"":" & Fmt_Float (Stats.Effective_Hz, 2)
-        & ",""last_error"":" & Quote (Stats.Last_Error)
-        & "}";
-   end Poller_Stats_JSON;
+      if Val > Max_I64 then
+         Set_Field (Obj, Name, Int_64'Last);
+      else
+         Set_Field (Obj, Name, Int_64 (Val));
+      end if;
+   end Set_U64;
+
+   ----------------
+   -- Error_JSON --
+   ----------------
+
+   function Error_JSON (Message : String) return Unbounded_String is
+      Root : constant JSON_Value := Create_Object;
+   begin
+      Set_Field (Root, "error", Message);
+      return Write (Root, Compact => True);
+   end Error_JSON;
+
+   ------------------------
+   -- Device_Meta_Object --
+   ------------------------
+
+   function Device_Meta_Object (Meta : Device_Metadata) return JSON_Value is
+      Obj : constant JSON_Value := Create_Object;
+   begin
+      Set_Field (Obj, "role", Meta.Role);
+      Set_Field (Obj, "host", Meta.Host);
+      Set_Field (Obj, "port", Integer (Meta.Port));
+      Set_Field (Obj, "unit_id", Integer (Meta.Unit_Id));
+      Set_Field (Obj, "manufacturer", Meta.Manufacturer);
+      Set_Field (Obj, "model", Meta.Model);
+      Set_Field (Obj, "serial", Meta.Serial);
+      Set_Field (Obj, "firmware", Meta.Firmware);
+      Set_Field (Obj, "models", Meta.Models_CSV);
+      Set_Field (Obj, "discovered", Meta.Discovered);
+      Set_Field (Obj, "updated_ms", Int_64 (Meta.Updated_Ms));
+      return Obj;
+   end Device_Meta_Object;
+
+   -------------------------
+   -- Poller_Stats_Object --
+   -------------------------
+
+   function Poller_Stats_Object (Stats : Poller_Stats) return JSON_Value is
+      Obj : constant JSON_Value := Create_Object;
+   begin
+      Set_Field (Obj, "enabled", Stats.Enabled);
+      Set_Field (Obj, "connected", Stats.Connected);
+      Set_U64 (Obj, "total_polls", Stats.Total_Polls);
+      Set_U64 (Obj, "error_count", Stats.Error_Count);
+      Set_Field (Obj, "last_poll_ms", Int_64 (Stats.Last_Poll_Ms));
+      Set_Safe_Float (Obj, "last_rtt_ms", Stats.Last_RTT_Ms, 1);
+      Set_Safe_Float (Obj, "effective_hz", Stats.Effective_Hz, 2);
+      Set_Field (Obj, "last_error", Stats.Last_Error);
+      return Obj;
+   end Poller_Stats_Object;
+
+   ---------------------
+   -- DB_Stats_Object --
+   ---------------------
+
+   function DB_Stats_Object (Stats : DB_Stats) return JSON_Value is
+      Obj : constant JSON_Value := Create_Object;
+   begin
+      Set_U64 (Obj, "inverter_rows", Stats.Inverter_Rows);
+      Set_U64 (Obj, "ksem_rows", Stats.KSEM_Rows);
+      Set_U64 (Obj, "mppt_rows", Stats.MPPT_Rows);
+      Set_Field (Obj, "earliest_ms", Int_64 (Stats.Earliest_Ms));
+      Set_Field (Obj, "latest_ms", Int_64 (Stats.Latest_Ms));
+      Set_U64 (Obj, "file_bytes", Stats.File_Bytes);
+      Set_U64 (Obj, "wal_bytes", Stats.WAL_Bytes);
+      return Obj;
+   end DB_Stats_Object;
+
+   function Phase_Object (P : Phase_Reading) return JSON_Value is
+      Obj : constant JSON_Value := Create_Object;
+   begin
+      Set_Safe_Float (Obj, "power_w", P.Power_W, 1);
+      Set_Safe_Float (Obj, "voltage_v", P.Voltage_V, 1);
+      Set_Safe_Float (Obj, "current_a", P.Current_A, 2);
+      Set_Safe_Float (Obj, "pf", P.PF, 3);
+      return Obj;
+   end Phase_Object;
 
    ------------------------
    -- Live_Snapshot_JSON --
    ------------------------
 
    function Live_Snapshot_JSON (Snap : Live_Snapshot) return Unbounded_String is
-      Out_S : Unbounded_String;
-      Inv   : Inverter_Sample renames Snap.Inverter;
-      K     : KSEM_Sample renames Snap.KSEM;
-      D     : Derived_Metrics renames Snap.Derived;
+      Root     : constant JSON_Value := Create_Object;
+      Derived  : constant JSON_Value := Create_Object;
+      Inv_Obj  : constant JSON_Value := Create_Object;
+      Bat_Obj  : constant JSON_Value := Create_Object;
+      MPPT_Arr : JSON_Array := Empty_Array;
+      Ksem_Obj : constant JSON_Value := Create_Object;
+      Meta_Obj : constant JSON_Value := Create_Object;
+      St_Obj   : constant JSON_Value := Create_Object;
+
+      Inv : Inverter_Sample renames Snap.Inverter;
+      K   : KSEM_Sample renames Snap.KSEM;
+      D   : Derived_Metrics renames Snap.Derived;
    begin
-      Append (Out_S, "{");
-      Append (Out_S, """now_ms"":" & Fmt_I64 (Snap.Now_Ms));
-      Append (Out_S, ",""start_time_ms"":" & Fmt_I64 (Snap.Start_Time_Ms));
-      Append (Out_S, ",""simulate"":" & Fmt_Bool (Snap.Simulate));
+      Set_Field (Root, "now_ms", Int_64 (Snap.Now_Ms));
+      Set_Field (Root, "start_time_ms", Int_64 (Snap.Start_Time_Ms));
+      Set_Field (Root, "simulate", Snap.Simulate);
 
       --  Derived energy balance
-      Append (Out_S, ",""derived"":{");
-      Append (Out_S, """pv_power_w"":" & Fmt_Float (D.PV_Power_W, 1));
-      Append (Out_S, ",""battery_power_w"":" & Fmt_Float (D.Battery_Power_W, 1));
-      Append (Out_S, ",""grid_power_w"":" & Fmt_Float (D.Grid_Power_W, 1));
-      Append (Out_S, ",""home_consumption_w"":" & Fmt_Float (D.Home_Consumption_W, 1));
-      Append (Out_S, ",""autarky_pct"":" & Fmt_Float (D.Autarky_Pct, 1));
-      Append (Out_S, ",""self_consumption_pct"":" & Fmt_Float (D.Self_Consumption_Pct, 1));
-      Append (Out_S, ",""efficiency_pct"":" & Fmt_Float (D.Efficiency_Pct, 1));
-      Append (Out_S, "}");
+      Set_Safe_Float (Derived, "pv_power_w", D.PV_Power_W, 1);
+      Set_Safe_Float (Derived, "battery_power_w", D.Battery_Power_W, 1);
+      Set_Safe_Float (Derived, "grid_power_w", D.Grid_Power_W, 1);
+      Set_Safe_Float (Derived, "home_consumption_w", D.Home_Consumption_W, 1);
+      Set_Safe_Float (Derived, "autarky_pct", D.Autarky_Pct, 1);
+      Set_Safe_Float (Derived, "self_consumption_pct", D.Self_Consumption_Pct, 1);
+      Set_Safe_Float (Derived, "efficiency_pct", D.Efficiency_Pct, 1);
+      Set_Field (Root, "derived", Derived);
 
       --  Inverter
-      Append (Out_S, ",""inverter"":{");
-      Append (Out_S, """valid"":" & Fmt_Bool (Inv.Valid));
-      Append (Out_S, ",""ts_ms"":" & Fmt_I64 (Inv.Ts_Ms));
-      Append (Out_S, ",""ac_power_w"":" & Fmt_Float (Inv.AC_Power_W, 1));
-      Append (Out_S, ",""ac_voltage_l1_v"":" & Fmt_Float (Inv.AC_Voltage_L1_V, 1));
-      Append (Out_S, ",""ac_voltage_l2_v"":" & Fmt_Float (Inv.AC_Voltage_L2_V, 1));
-      Append (Out_S, ",""ac_voltage_l3_v"":" & Fmt_Float (Inv.AC_Voltage_L3_V, 1));
-      Append (Out_S, ",""ac_current_a"":" & Fmt_Float (Inv.AC_Current_A, 2));
-      Append (Out_S, ",""ac_current_l1_a"":" & Fmt_Float (Inv.AC_Current_L1_A, 2));
-      Append (Out_S, ",""ac_current_l2_a"":" & Fmt_Float (Inv.AC_Current_L2_A, 2));
-      Append (Out_S, ",""ac_current_l3_a"":" & Fmt_Float (Inv.AC_Current_L3_A, 2));
-      Append (Out_S, ",""ac_freq_hz"":" & Fmt_Float (Inv.AC_Frequency_Hz, 3));
-      Append (Out_S, ",""ac_va"":" & Fmt_Float (Inv.AC_VA, 1));
-      Append (Out_S, ",""ac_var"":" & Fmt_Float (Inv.AC_VAR, 1));
-      Append (Out_S, ",""ac_pf"":" & Fmt_Float (Inv.AC_PF, 3));
-      Append (Out_S, ",""ac_energy_wh"":" & Fmt_Float (Inv.AC_Energy_Wh, 0));
-      Append (Out_S, ",""dc_power_w"":" & Fmt_Float (Inv.DC_Power_W, 1));
-      Append (Out_S, ",""dc_voltage_v"":" & Fmt_Float (Inv.DC_Voltage_V, 1));
-      Append (Out_S, ",""dc_current_a"":" & Fmt_Float (Inv.DC_Current_A, 2));
-      Append (Out_S, ",""cabinet_temp_c"":" & Fmt_Float (Inv.Cabinet_Temp_C, 1));
-      Append (Out_S, ",""heatsink_temp_c"":" & Fmt_Float (Inv.Heatsink_Temp_C, 1));
-      Append (Out_S, ",""op_state"":" & Fmt_Int (Inv.Op_State));
-      Append (Out_S, ",""rtt_ms"":" & Fmt_Float (Inv.RTT_Ms, 1));
-      Append (Out_S, ",""has_storage"":" & Fmt_Bool (Inv.Has_Storage));
-      Append (Out_S, ",""battery"":{");
-      Append (Out_S, """soc_pct"":" & Fmt_Float (Inv.Bat_SOC_Pct, 1));
-      Append (Out_S, ",""power_w"":" & Fmt_Float (Inv.Bat_Power_W, 1));
-      Append (Out_S, ",""voltage_v"":" & Fmt_Float (Inv.Bat_Voltage_V, 1));
-      Append (Out_S, ",""current_a"":" & Fmt_Float (Inv.Bat_Current_A, 2));
-      Append (Out_S, ",""soh_pct"":" & Fmt_Float (Inv.Bat_SOH_Pct, 1));
-      Append (Out_S, ",""cycles"":" & Fmt_Int (Inv.Bat_Cycles));
-      Append (Out_S, ",""cell_v_min"":" & Fmt_Float (Inv.Bat_Cell_V_Min, 3));
-      Append (Out_S, ",""cell_v_max"":" & Fmt_Float (Inv.Bat_Cell_V_Max, 3));
-      Append (Out_S, ",""cell_v_avg"":" & Fmt_Float (Inv.Bat_Cell_V_Avg, 3));
-      Append (Out_S, ",""status"":" & Fmt_Int (Inv.Bat_Status));
-      Append (Out_S, ",""alarm"":" & Fmt_Bool (Inv.Bat_Alarm));
-      Append (Out_S, "}");
-      Append (Out_S, ",""mppt"":[");
-      declare
-         First : Boolean := True;
-      begin
-         for I in 1 .. Natural'Min (Inv.MPPT_Count, Max_MPPT_Strings) loop
-            if Inv.MPPT_Strings (I).Valid then
-               if not First then
-                  Append (Out_S, ",");
-               end if;
-               First := False;
-               Append
-                 (Out_S,
-                  "{""id"":" & Fmt_Int (Inv.MPPT_Strings (I).String_ID)
-                  & ",""voltage_v"":" & Fmt_Float (Inv.MPPT_Strings (I).Voltage_V, 1)
-                  & ",""current_a"":" & Fmt_Float (Inv.MPPT_Strings (I).Current_A, 2)
-                  & ",""power_w"":" & Fmt_Float (Inv.MPPT_Strings (I).Power_W, 1)
-                  & ",""state"":" & Fmt_Int (Inv.MPPT_Strings (I).State)
-                  & "}");
-            end if;
-         end loop;
-      end;
-      Append (Out_S, "]}");
+      Set_Field (Inv_Obj, "valid", Inv.Valid);
+      Set_Field (Inv_Obj, "ts_ms", Int_64 (Inv.Ts_Ms));
+      Set_Safe_Float (Inv_Obj, "ac_power_w", Inv.AC_Power_W, 1);
+      Set_Safe_Float (Inv_Obj, "ac_voltage_l1_v", Inv.AC_Voltage_L1_V, 1);
+      Set_Safe_Float (Inv_Obj, "ac_voltage_l2_v", Inv.AC_Voltage_L2_V, 1);
+      Set_Safe_Float (Inv_Obj, "ac_voltage_l3_v", Inv.AC_Voltage_L3_V, 1);
+      Set_Safe_Float (Inv_Obj, "ac_current_a", Inv.AC_Current_A, 2);
+      Set_Safe_Float (Inv_Obj, "ac_current_l1_a", Inv.AC_Current_L1_A, 2);
+      Set_Safe_Float (Inv_Obj, "ac_current_l2_a", Inv.AC_Current_L2_A, 2);
+      Set_Safe_Float (Inv_Obj, "ac_current_l3_a", Inv.AC_Current_L3_A, 2);
+      Set_Safe_Float (Inv_Obj, "ac_freq_hz", Inv.AC_Frequency_Hz, 3);
+      Set_Safe_Float (Inv_Obj, "ac_va", Inv.AC_VA, 1);
+      Set_Safe_Float (Inv_Obj, "ac_var", Inv.AC_VAR, 1);
+      Set_Safe_Float (Inv_Obj, "ac_pf", Inv.AC_PF, 3);
+      Set_Safe_Float (Inv_Obj, "ac_energy_wh", Inv.AC_Energy_Wh, 0);
+      Set_Safe_Float (Inv_Obj, "dc_power_w", Inv.DC_Power_W, 1);
+      Set_Safe_Float (Inv_Obj, "dc_voltage_v", Inv.DC_Voltage_V, 1);
+      Set_Safe_Float (Inv_Obj, "dc_current_a", Inv.DC_Current_A, 2);
+      Set_Safe_Float (Inv_Obj, "cabinet_temp_c", Inv.Cabinet_Temp_C, 1);
+      Set_Safe_Float (Inv_Obj, "heatsink_temp_c", Inv.Heatsink_Temp_C, 1);
+      Set_Field (Inv_Obj, "op_state", Integer (Inv.Op_State));
+      Set_Safe_Float (Inv_Obj, "rtt_ms", Inv.RTT_Ms, 1);
+      Set_Field (Inv_Obj, "has_storage", Inv.Has_Storage);
+
+      Set_Safe_Float (Bat_Obj, "soc_pct", Inv.Bat_SOC_Pct, 1);
+      Set_Safe_Float (Bat_Obj, "power_w", Inv.Bat_Power_W, 1);
+      Set_Safe_Float (Bat_Obj, "voltage_v", Inv.Bat_Voltage_V, 1);
+      Set_Safe_Float (Bat_Obj, "current_a", Inv.Bat_Current_A, 2);
+      Set_Safe_Float (Bat_Obj, "soh_pct", Inv.Bat_SOH_Pct, 1);
+      Set_Field (Bat_Obj, "cycles", Integer (Inv.Bat_Cycles));
+      Set_Safe_Float (Bat_Obj, "cell_v_min", Inv.Bat_Cell_V_Min, 3);
+      Set_Safe_Float (Bat_Obj, "cell_v_max", Inv.Bat_Cell_V_Max, 3);
+      Set_Safe_Float (Bat_Obj, "cell_v_avg", Inv.Bat_Cell_V_Avg, 3);
+      Set_Field (Bat_Obj, "status", Integer (Inv.Bat_Status));
+      Set_Field (Bat_Obj, "alarm", Inv.Bat_Alarm);
+      Set_Field (Inv_Obj, "battery", Bat_Obj);
+
+      for I in 1 .. Natural'Min (Inv.MPPT_Count, Max_MPPT_Strings) loop
+         if Inv.MPPT_Strings (I).Valid then
+            declare
+               S_Obj : constant JSON_Value := Create_Object;
+            begin
+               Set_Field (S_Obj, "id", Integer (Inv.MPPT_Strings (I).String_ID));
+               Set_Safe_Float (S_Obj, "voltage_v", Inv.MPPT_Strings (I).Voltage_V, 1);
+               Set_Safe_Float (S_Obj, "current_a", Inv.MPPT_Strings (I).Current_A, 2);
+               Set_Safe_Float (S_Obj, "power_w", Inv.MPPT_Strings (I).Power_W, 1);
+               Set_Field (S_Obj, "state", Integer (Inv.MPPT_Strings (I).State));
+               Append (MPPT_Arr, S_Obj);
+            end;
+         end if;
+      end loop;
+      Set_Field (Inv_Obj, "mppt", MPPT_Arr);
+      Set_Field (Root, "inverter", Inv_Obj);
 
       --  KSEM
-      Append (Out_S, ",""ksem"":{");
-      Append (Out_S, """valid"":" & Fmt_Bool (K.Valid));
-      Append (Out_S, ",""ts_ms"":" & Fmt_I64 (K.Ts_Ms));
-      Append (Out_S, ",""total_power_w"":" & Fmt_Float (K.Total_Power_W, 1));
-      Append (Out_S, ",""voltage_ln_v"":" & Fmt_Float (K.Voltage_LN_V, 1));
-      Append (Out_S, ",""voltage_ll_v"":" & Fmt_Float (K.Voltage_LL_V, 1));
-      Append (Out_S, ",""total_current_a"":" & Fmt_Float (K.Total_Current_A, 2));
-      Append (Out_S, ",""freq_hz"":" & Fmt_Float (K.Frequency_Hz, 3));
-      Append (Out_S, ",""total_va"":" & Fmt_Float (K.Total_VA, 1));
-      Append (Out_S, ",""total_var"":" & Fmt_Float (K.Total_VAR, 1));
-      Append (Out_S, ",""total_pf"":" & Fmt_Float (K.Total_PF, 3));
-      Append (Out_S, ",""total_exp_wh"":" & Fmt_Float (K.Total_Exp_Wh, 0));
-      Append (Out_S, ",""total_imp_wh"":" & Fmt_Float (K.Total_Imp_Wh, 0));
-      Append (Out_S, ",""rtt_ms"":" & Fmt_Float (K.RTT_Ms, 1));
-      Append (Out_S, ",""l1"":{""power_w"":" & Fmt_Float (K.L1.Power_W, 1)
-        & ",""voltage_v"":" & Fmt_Float (K.L1.Voltage_V, 1)
-        & ",""current_a"":" & Fmt_Float (K.L1.Current_A, 2)
-        & ",""pf"":" & Fmt_Float (K.L1.PF, 3) & "}");
-      Append (Out_S, ",""l2"":{""power_w"":" & Fmt_Float (K.L2.Power_W, 1)
-        & ",""voltage_v"":" & Fmt_Float (K.L2.Voltage_V, 1)
-        & ",""current_a"":" & Fmt_Float (K.L2.Current_A, 2)
-        & ",""pf"":" & Fmt_Float (K.L2.PF, 3) & "}");
-      Append (Out_S, ",""l3"":{""power_w"":" & Fmt_Float (K.L3.Power_W, 1)
-        & ",""voltage_v"":" & Fmt_Float (K.L3.Voltage_V, 1)
-        & ",""current_a"":" & Fmt_Float (K.L3.Current_A, 2)
-        & ",""pf"":" & Fmt_Float (K.L3.PF, 3) & "}");
-      Append (Out_S, "}");
+      Set_Field (Ksem_Obj, "valid", K.Valid);
+      Set_Field (Ksem_Obj, "ts_ms", Int_64 (K.Ts_Ms));
+      Set_Safe_Float (Ksem_Obj, "total_power_w", K.Total_Power_W, 1);
+      Set_Safe_Float (Ksem_Obj, "voltage_ln_v", K.Voltage_LN_V, 1);
+      Set_Safe_Float (Ksem_Obj, "voltage_ll_v", K.Voltage_LL_V, 1);
+      Set_Safe_Float (Ksem_Obj, "total_current_a", K.Total_Current_A, 2);
+      Set_Safe_Float (Ksem_Obj, "freq_hz", K.Frequency_Hz, 3);
+      Set_Safe_Float (Ksem_Obj, "total_va", K.Total_VA, 1);
+      Set_Safe_Float (Ksem_Obj, "total_var", K.Total_VAR, 1);
+      Set_Safe_Float (Ksem_Obj, "total_pf", K.Total_PF, 3);
+      Set_Safe_Float (Ksem_Obj, "total_exp_wh", K.Total_Exp_Wh, 0);
+      Set_Safe_Float (Ksem_Obj, "total_imp_wh", K.Total_Imp_Wh, 0);
+      Set_Safe_Float (Ksem_Obj, "rtt_ms", K.RTT_Ms, 1);
+      Set_Field (Ksem_Obj, "l1", Phase_Object (K.L1));
+      Set_Field (Ksem_Obj, "l2", Phase_Object (K.L2));
+      Set_Field (Ksem_Obj, "l3", Phase_Object (K.L3));
+      Set_Field (Root, "ksem", Ksem_Obj);
 
-      Append (Out_S, ",""meta"":{""inverter"":" & Device_Meta_JSON (Snap.Inv_Meta)
-        & ",""ksem"":" & Device_Meta_JSON (Snap.KSEM_Meta) & "}");
-      Append (Out_S, ",""stats"":{""inverter"":" & Poller_Stats_JSON (Snap.Inv_Stats)
-        & ",""ksem"":" & Poller_Stats_JSON (Snap.KSEM_Stats)
-        & ",""dropped_inverter"":" & Fmt_U64 (Snap.Dropped_Inv)
-        & ",""dropped_ksem"":" & Fmt_U64 (Snap.Dropped_KSEM) & "}");
-      Append (Out_S, "}");
-      return Out_S;
+      --  Metadata & Poller Stats
+      Set_Field (Meta_Obj, "inverter", Device_Meta_Object (Snap.Inv_Meta));
+      Set_Field (Meta_Obj, "ksem", Device_Meta_Object (Snap.KSEM_Meta));
+      Set_Field (Root, "meta", Meta_Obj);
+
+      Set_Field (St_Obj, "inverter", Poller_Stats_Object (Snap.Inv_Stats));
+      Set_Field (St_Obj, "ksem", Poller_Stats_Object (Snap.KSEM_Stats));
+      Set_U64 (St_Obj, "dropped_inverter", Snap.Dropped_Inv);
+      Set_U64 (St_Obj, "dropped_ksem", Snap.Dropped_KSEM);
+      Set_Field (Root, "stats", St_Obj);
+
+      return Write (Root, Compact => True);
    end Live_Snapshot_JSON;
-
-   -------------------
-   -- DB_Stats_JSON --
-   -------------------
-
-   function DB_Stats_JSON (Stats : DB_Stats) return String is
-   begin
-      return "{"
-        & """inverter_rows"":" & Fmt_U64 (Stats.Inverter_Rows)
-        & ",""ksem_rows"":" & Fmt_U64 (Stats.KSEM_Rows)
-        & ",""mppt_rows"":" & Fmt_U64 (Stats.MPPT_Rows)
-        & ",""earliest_ms"":" & Fmt_I64 (Stats.Earliest_Ms)
-        & ",""latest_ms"":" & Fmt_I64 (Stats.Latest_Ms)
-        & ",""file_bytes"":" & Fmt_U64 (Stats.File_Bytes)
-        & ",""wal_bytes"":" & Fmt_U64 (Stats.WAL_Bytes)
-        & "}";
-   end DB_Stats_JSON;
 
    ------------------------
    -- System_Status_JSON --
@@ -327,27 +287,33 @@ package body Monitor.JSON is
       DB_Path        : String;
       Retention_Days : Natural) return Unbounded_String
    is
-      Out_S : Unbounded_String;
+      Root    : constant JSON_Value := Create_Object;
+      Cfg_Obj : constant JSON_Value := Create_Object;
+      Dev_Obj : constant JSON_Value := Create_Object;
+      Pol_Obj : constant JSON_Value := Create_Object;
    begin
-      Append (Out_S, "{");
-      Append (Out_S, """now_ms"":" & Fmt_I64 (Snap.Now_Ms));
-      Append (Out_S, ",""start_time_ms"":" & Fmt_I64 (Snap.Start_Time_Ms));
-      Append (Out_S, ",""simulate"":" & Fmt_Bool (Snap.Simulate));
-      Append (Out_S, ",""config"":{");
-      Append (Out_S, """inverter_interval_ms"":" & Fmt_Int (Inv_Int_Ms));
-      Append (Out_S, ",""ksem_interval_ms"":" & Fmt_Int (KSEM_Int_Ms));
-      Append (Out_S, ",""db_path"":" & Quote (DB_Path));
-      Append (Out_S, ",""retention_days"":" & Fmt_Int (Retention_Days));
-      Append (Out_S, "}");
-      Append (Out_S, ",""devices"":{""inverter"":" & Device_Meta_JSON (Snap.Inv_Meta)
-        & ",""ksem"":" & Device_Meta_JSON (Snap.KSEM_Meta) & "}");
-      Append (Out_S, ",""pollers"":{""inverter"":" & Poller_Stats_JSON (Snap.Inv_Stats)
-        & ",""ksem"":" & Poller_Stats_JSON (Snap.KSEM_Stats)
-        & ",""dropped_inverter"":" & Fmt_U64 (Snap.Dropped_Inv)
-        & ",""dropped_ksem"":" & Fmt_U64 (Snap.Dropped_KSEM) & "}");
-      Append (Out_S, ",""database"":" & DB_Stats_JSON (DB));
-      Append (Out_S, "}");
-      return Out_S;
+      Set_Field (Root, "now_ms", Int_64 (Snap.Now_Ms));
+      Set_Field (Root, "start_time_ms", Int_64 (Snap.Start_Time_Ms));
+      Set_Field (Root, "simulate", Snap.Simulate);
+
+      Set_Field (Cfg_Obj, "inverter_interval_ms", Integer (Inv_Int_Ms));
+      Set_Field (Cfg_Obj, "ksem_interval_ms", Integer (KSEM_Int_Ms));
+      Set_Field (Cfg_Obj, "db_path", DB_Path);
+      Set_Field (Cfg_Obj, "retention_days", Integer (Retention_Days));
+      Set_Field (Root, "config", Cfg_Obj);
+
+      Set_Field (Dev_Obj, "inverter", Device_Meta_Object (Snap.Inv_Meta));
+      Set_Field (Dev_Obj, "ksem", Device_Meta_Object (Snap.KSEM_Meta));
+      Set_Field (Root, "devices", Dev_Obj);
+
+      Set_Field (Pol_Obj, "inverter", Poller_Stats_Object (Snap.Inv_Stats));
+      Set_Field (Pol_Obj, "ksem", Poller_Stats_Object (Snap.KSEM_Stats));
+      Set_U64 (Pol_Obj, "dropped_inverter", Snap.Dropped_Inv);
+      Set_U64 (Pol_Obj, "dropped_ksem", Snap.Dropped_KSEM);
+      Set_Field (Root, "pollers", Pol_Obj);
+
+      Set_Field (Root, "database", DB_Stats_Object (DB));
+      return Write (Root, Compact => True);
    end System_Status_JSON;
 
 end Monitor.JSON;

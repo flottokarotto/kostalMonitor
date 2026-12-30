@@ -114,9 +114,7 @@ package body Monitor.Web_Server is
       return AWS.Response.Data
    is
    begin
-      return JSON_Response
-        (To_Unbounded_String ("{""error"":" & Monitor.JSON.Quote (Message) & "}"),
-         Code);
+      return JSON_Response (Monitor.JSON.Error_JSON (Message), Code);
    end Error_JSON;
 
    function Parse_I64_Param
