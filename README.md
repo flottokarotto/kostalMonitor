@@ -5,7 +5,7 @@ High-resolution real-time monitoring for **Kostal solar inverters** (PLENTICORE 
 ## Architecture
 
 - **Modbus/SunSpec Polling**: [`AdaModbus`](https://github.com/flottokarotto/AdaModbus) — persistent TCP connections with coalesced FC03 block reads, drift-free `delay until` pacing down to **100 ms**, and **oversampled ZOH-discretized PT1 anti-aliasing filtering** prior to database decimation.
-- **Database**: [`ada-sqlite-thin`](https://github.com/flottokarotto/ada-sqlite-thin) — SQLite in **WAL mode** (`synchronous=NORMAL`), prepared statements, batched write transactions on a dedicated writer task, lock-free read-only queries, and configurable **ring-buffer overflow eviction** (`--max-samples`, default `2300000` rows per table ≈ `1 GB`, `0` = unlimited).
+- **Database**: [`ada-sqlite-thin`](https://github.com/flottokarotto/ada-sqlite-thin) — SQLite in **WAL mode** (`synchronous=NORMAL`), prepared statements, batched write transactions on a dedicated writer task, lock-free read-only queries, clock-jump-safe surrogate `id` primary keys (`user_version = 2`), and configurable **FIFO ring-buffer overflow eviction** (`--max-samples`, default `2000000` rows per table ≈ `1 GB`, `0` = unlimited).
 - **JSON**: [`ada-json`](https://github.com/flottokarotto/ada-json) — DOM construction, RFC 8259 serialization, and validation with native `Int_64` support.
 - **Web Server / REST API**: **Ada Web Server (AWS)** — serves both the JSON/CSV REST API and the built React frontend.
 - **Frontend**: **React 19 + TypeScript + Vite + Recharts** — dark real-time dashboard with DE/EN language toggle, animated energy flow diagram, 3-phase phasor diagrams, per-string MPPT view, 3-phase KSEM analysis, battery status, daily energy balance, and CSV export.
@@ -116,7 +116,7 @@ SunSpec Modbus TCP          Exact ZOH PT1 Filter             Decimator (M = T_db
 | Attenuation at $f_N$ | **$-10.4\text{ dB}$** | **$-10.4\text{ dB}$** | $20\log_{10}\!\bigl|H(j 2\pi f_N)\bigr|$ |
 | Attenuation at $f_{\text{db}}$ (DC alias) | **$-16.1\text{ dB}$** | **$-16.1\text{ dB}$** | $20\log_{10}\!\bigl|H(j 2\pi f_{\text{db}})\bigr|$ |
 | Attenuation at $f_{\text{poll}}/2$ | **$-23.9\text{ dB}$** | **$-30.0\text{ dB}$** | $20\log_{10}\!\bigl|H(j\pi f_{\text{poll}})\bigr|$ |
-| Approx. retention at `1 GB` (`2,300,000` rows) | **~133 days** | **~53 days** | $N_{\max} \cdot T_{\text{db}}$ |
+| Approx. retention at `1 GB` (`2,000,000` rows) | **~115 days** | **~46 days** | $N_{\max} \cdot T_{\text{db}}$ |
 
 > Choosing $\tau = T_{\text{db}}$ sets $\omega_N \tau = \pi$, giving a clean, jitter-resilient balance between aliasing suppression ($-10.4\text{ dB}$ at $f_N$, $-16.1\text{ dB}$ at $f_{\text{db}}$) and transient responsiveness. Note that **first-order roll-off is $-20\text{ dB/dec}$**; if sharper attenuation is required for strongly pulsed loads, increase $\tau$ to $2\,T_{\text{db}}$ (e.g. `4000 ms` on KSEM).
 
@@ -190,7 +190,7 @@ To disable both filtering and decimation (raw 1:1 logging), set `--ksem-filter-t
 
 ## Database Schema (SQLite)
 
-The database runs in **WAL mode** with schema version `PRAGMA user_version = 1`:
+The database runs in **WAL mode** with schema version `PRAGMA user_version = 2` (automatically migrated in place from `v1` on startup):
 
 ```sql
 PRAGMA journal_mode = WAL;
@@ -198,7 +198,7 @@ PRAGMA synchronous = NORMAL;
 PRAGMA temp_store = MEMORY;
 PRAGMA cache_size = -16000;
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 1;
+PRAGMA user_version = 2;
 ```
 
 ### Tables
@@ -220,7 +220,8 @@ CREATE TABLE IF NOT EXISTS devices (
 
 -- Inverter samples (SunSpec Models 101-103, optional 124/802)
 CREATE TABLE IF NOT EXISTS inverter_samples (
-  ts_ms INTEGER PRIMARY KEY,      -- UTC Unix epoch in milliseconds
+  id INTEGER PRIMARY KEY,         -- Monotonic surrogate key (immune to clock jumps)
+  ts_ms INTEGER NOT NULL,         -- UTC Unix epoch in milliseconds
   ac_power_w REAL,
   ac_voltage_l1 REAL,
   ac_voltage_l2 REAL,
@@ -249,21 +250,25 @@ CREATE TABLE IF NOT EXISTS inverter_samples (
   bat_alarm INTEGER,
   rtt_ms REAL
 );
+CREATE INDEX IF NOT EXISTS idx_inverter_ts ON inverter_samples (ts_ms);
 
 -- MPPT string samples (SunSpec Model 160)
 CREATE TABLE IF NOT EXISTS mppt_samples (
+  sample_id INTEGER NOT NULL,     -- References inverter_samples.id
   ts_ms INTEGER NOT NULL,         -- UTC Unix epoch in milliseconds
   string_id INTEGER NOT NULL,     -- 1..N
   voltage_v REAL,
   current_a REAL,
   power_w REAL,
   state INTEGER,
-  PRIMARY KEY (ts_ms, string_id)
+  PRIMARY KEY (sample_id, string_id)
 ) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_mppt_ts ON mppt_samples (ts_ms, string_id);
 
 -- KSEM / smart meter samples (SunSpec Models 201-204)
 CREATE TABLE IF NOT EXISTS ksem_samples (
-  ts_ms INTEGER PRIMARY KEY,      -- UTC Unix epoch in milliseconds
+  id INTEGER PRIMARY KEY,         -- Monotonic surrogate key (immune to clock jumps)
+  ts_ms INTEGER NOT NULL,         -- UTC Unix epoch in milliseconds
   total_power_w REAL,             -- + grid import, - grid export
   voltage_ln_v REAL,
   voltage_ll_v REAL,
@@ -288,13 +293,15 @@ CREATE TABLE IF NOT EXISTS ksem_samples (
   l3_pf REAL,
   rtt_ms REAL
 );
+CREATE INDEX IF NOT EXISTS idx_ksem_ts ON ksem_samples (ts_ms);
 ```
 
 ### Notes
 
-- **Timestamps**: `ts_ms` is the UTC Unix epoch timestamp in **milliseconds** across all sample tables.
+- **Timestamps**: `ts_ms` is the UTC Unix epoch timestamp in **milliseconds** across all sample tables (indexed via `idx_inverter_ts`, `idx_mppt_ts`, `idx_ksem_ts` for fast range queries).
+- **Clock-jump resilience**: Because `ts_ms` is **not** the primary key, NTP backward steps, missing-RTC boots, or duplicate timestamps never overwrite existing rows or corrupt `mppt_samples` linkage. Ring-buffer eviction deletes strictly FIFO by monotonic `id` (`sample_id` for `mppt_samples`), so a bogus future timestamp cannot pin itself in the database while evicting newer valid rows. Existing `user_version = 1` databases are migrated atomically to `v2` on startup.
 - **Sign conventions**: `ksem_samples.total_power_w` is positive for **grid import** and negative for **grid export**; `inverter_samples.bat_power_w` is positive when **charging** and negative when **discharging**.
-- **Storage size & ring-buffer overflow**: Measured on real hardware, one inverter sample uses ~`143 B`, one MPPT row ~`34 B` (`WITHOUT ROWID`), and one KSEM sample ~`179 B`. With `--max-samples` (default: `2300000` rows per table ≈ `1 GB`), the database operates as a ring buffer and automatically evicts the oldest entries from `inverter_samples` (including matching `mppt_samples`) and independently from `ksem_samples`. At the default decimated write intervals (`2000 ms` KSEM / `5000 ms` inverter), `1 GB` holds ~**53 days** of KSEM data and ~**133 days** of inverter data (vs. ~5.3 / ~26.6 days when writing undecimated `200 ms` / `1000 ms` raw samples).
+- **Storage size & ring-buffer overflow**: Including the secondary `ts_ms` indexes, `--max-samples` defaults to `2000000` rows per table (≈ `1 GB`). The database operates as a strict FIFO ring buffer and automatically evicts the oldest-inserted entries from `inverter_samples` (including matching `mppt_samples` by `sample_id`) and independently from `ksem_samples`. At the default decimated write intervals (`2000 ms` KSEM / `5000 ms` inverter), `1 GB` holds ~**46 days** of KSEM data and ~**115 days** of inverter data.
 
 ## Tests
 

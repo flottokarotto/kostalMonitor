@@ -28,8 +28,8 @@ db_path = kostal_monitor.db
 flush_interval_ms = 1000
 # 0 = unbegrenzt aufbewahren
 retention_days = 0
-# Ringpuffer-Überlauf: max. Zeilen pro Tabelle (~1 GB bei 2300000, passende MPPT-Zeilen werden mitgelöscht, 0 = unbegrenzt)
-max_samples = 2300000
+# Ringpuffer-Überlauf: max. Zeilen pro Tabelle (~1 GB bei 2000000 inkl. ts_ms-Indizes, passende MPPT-Zeilen werden per sample_id mitgelöscht, 0 = unbegrenzt)
+max_samples = 2000000
 
 # Ada AWS HTTP-Server & React-Bundle
 http_host = 0.0.0.0
