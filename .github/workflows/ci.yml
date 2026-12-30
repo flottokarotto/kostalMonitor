@@ -1,0 +1,176 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ALIRE_VERSION: '2.1.1'
+  ADALANG_ANALYZER_VERSION: '1.20.3'
+  ADALANG_ANALYZER_SHA256: 'a96fb663aeb076b33c824cb0a8f54b6c949db09d8a1f2daa3c79dadd5fe03b94'
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends make libssl-dev
+
+      - name: Setup Alire
+        uses: alire-project/setup-alire@v4
+        with:
+          version: ${{ env.ALIRE_VERSION }}
+          toolchain: 'gnat_native=14.2.1 gprbuild=25.0.1'
+          cache: true
+
+      - name: Cache Alire dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/share/alire/builds
+            ~/.local/share/alire/releases
+          key: alire-deps-${{ runner.os }}-${{ hashFiles('alire.toml') }}
+          restore-keys: |
+            alire-deps-${{ runner.os }}-
+
+      - name: Build dev and release
+        run: |
+          alr -n build
+          alr -n build -- -XKOSTAL_BUILD_MODE=release
+
+      - name: Build and run Ada tests
+        run: |
+          alr exec -- gprbuild -j0 -p -P tests/kostal_monitor_tests.gpr
+          ./tests/bin/test_kostal_monitor
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies and build
+        run: |
+          npm ci
+          npm run build
+
+  static-analysis:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends make libssl-dev
+
+      - name: Setup Alire
+        uses: alire-project/setup-alire@v4
+        with:
+          version: ${{ env.ALIRE_VERSION }}
+          toolchain: 'gnat_native=14.2.1 gprbuild=25.0.1'
+          cache: true
+
+      - name: Cache Alire releases
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/alire/releases
+          key: alire-static-${{ runner.os }}-${{ hashFiles('alire.toml') }}
+          restore-keys: |
+            alire-static-${{ runner.os }}-
+
+      - name: Cache AdaLang Analyzer
+        id: cache-adalang
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/adalang-analyzer/${{ env.ADALANG_ANALYZER_VERSION }}
+          key: adalang-analyzer-${{ runner.os }}-${{ env.ADALANG_ANALYZER_VERSION }}
+
+      - name: Install AdaLang Analyzer
+        if: steps.cache-adalang.outputs.cache-hit != 'true'
+        run: |
+          ARCHIVE="adalang_analyzer-${ADALANG_ANALYZER_VERSION}-linux-x86_64.tar.gz"
+          URL="https://github.com/mmartign/AdaLang_Analyzer/releases/download/v${ADALANG_ANALYZER_VERSION}/${ARCHIVE}"
+          DEST="$HOME/.cache/adalang-analyzer/${ADALANG_ANALYZER_VERSION}"
+          mkdir -p "$DEST"
+          curl -fsSL "$URL" -o "/tmp/${ARCHIVE}"
+          echo "${ADALANG_ANALYZER_SHA256}  /tmp/${ARCHIVE}" | sha256sum -c -
+          tar -xzf "/tmp/${ARCHIVE}" -C "$DEST"
+          rm -f "/tmp/${ARCHIVE}"
+
+      - name: Run AdaLang Analyzer
+        run: |
+          alr -n update
+          ANALYZER="$HOME/.cache/adalang-analyzer/${ADALANG_ANALYZER_VERSION}/adalang_analyzer-${ADALANG_ANALYZER_VERSION}-linux-x86_64/bin/adalang_analyzer"
+          "$ANALYZER" --version
+          mkdir -p adalang-reports
+
+          STATUS=0
+          set +e
+
+          run_project() {
+            local name="$1"
+            shift
+            echo "=== AdaLang Analyzer: ${name} ==="
+            alr exec -- "$ANALYZER" -j0 \
+              --format=sarif --output="adalang-reports/${name}.sarif" "$@"
+            local rc=$?
+            if [ "$rc" -ne 0 ]; then
+              STATUS=1
+            fi
+            alr exec -- "$ANALYZER" -j0 "$@" \
+              2>&1 | tee "adalang-reports/${name}.txt"
+            return 0
+          }
+
+          run_project kostal_monitor -P kostal_monitor.gpr
+          run_project kostal_monitor_tests -P tests/kostal_monitor_tests.gpr
+
+          exit "$STATUS"
+
+      - name: Upload SARIF (kostal_monitor)
+        if: always() && hashFiles('adalang-reports/kostal_monitor.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        continue-on-error: true
+        with:
+          sarif_file: adalang-reports/kostal_monitor.sarif
+          category: adalang-kostal-monitor
+
+      - name: Upload SARIF (kostal_monitor_tests)
+        if: always() && hashFiles('adalang-reports/kostal_monitor_tests.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        continue-on-error: true
+        with:
+          sarif_file: adalang-reports/kostal_monitor_tests.sarif
+          category: adalang-kostal-monitor-tests
+
+      - name: Upload analysis reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adalang-analyzer-reports
+          path: adalang-reports/

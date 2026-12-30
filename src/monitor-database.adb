@@ -4,9 +4,11 @@
 
 with Ada.Containers.Vectors;
 with Ada.Directories;
+with Ada.Exceptions;
 with Ada.Long_Float_Text_IO;
 with Ada.Strings;
 with Ada.Strings.Fixed;
+with Ada.Text_IO;
 with Ada_JSON;
 with Monitor.JSON;
 
@@ -15,6 +17,16 @@ package body Monitor.Database is
    use Ada_Sqlite_Thin;
    use Interfaces;
    use type Ada_JSON.JSON_Value_Type;
+
+   procedure Try_Rollback (DB : DB_Descriptor) is
+   begin
+      Exec (DB, "ROLLBACK;");
+   exception
+      when E : others =>
+         Ada.Text_IO.Put_Line
+           (Ada.Text_IO.Standard_Error,
+            "[db] rollback failed: " & Ada.Exceptions.Exception_Message (E));
+   end Try_Rollback;
 
    function Safe_File_Size (Path : String) return Unsigned_64 is
    begin
@@ -243,12 +255,7 @@ package body Monitor.Database is
             Exec (DB, "COMMIT;");
          exception
             when others =>
-               begin
-                  Exec (DB, "ROLLBACK;");
-               exception
-                  when others =>
-                     null;
-               end;
+               Try_Rollback (DB);
                raise;
          end;
       else
@@ -393,8 +400,10 @@ package body Monitor.Database is
          begin
             Exec (H.DB, "PRAGMA wal_checkpoint(TRUNCATE);");
          exception
-            when others =>
-               null;
+            when E : others =>
+               Ada.Text_IO.Put_Line
+                 (Ada.Text_IO.Standard_Error,
+                  "[db] wal_checkpoint warning: " & Ada.Exceptions.Exception_Message (E));
          end;
          Close (H.DB);
       end if;
@@ -404,7 +413,7 @@ package body Monitor.Database is
    -- Upsert_Device --
    -------------------
 
-   procedure Upsert_Device (H : in out Writer_Handle; Meta : Device_Metadata) is
+   procedure Upsert_Device (H : Writer_Handle; Meta : Device_Metadata) is
       Dummy : Integer;
       pragma Unreferenced (Dummy);
    begin
@@ -544,12 +553,7 @@ package body Monitor.Database is
          H.KSEM_Rows := H.KSEM_Rows + KSEM_Add;
       exception
          when others =>
-            begin
-               Exec (H.DB, "ROLLBACK;");
-            exception
-               when others =>
-                  null;
-            end;
+            Try_Rollback (H.DB);
             raise;
       end;
    end Flush_Batch;
@@ -607,12 +611,7 @@ package body Monitor.Database is
          H.Event_Rows := Count_Table (H.DB, "SELECT COUNT(*) FROM events;");
       exception
          when others =>
-            begin
-               Exec (H.DB, "ROLLBACK;");
-            exception
-               when others =>
-                  null;
-            end;
+            Try_Rollback (H.DB);
             raise;
       end;
    end Upsert_Events;
@@ -777,12 +776,7 @@ package body Monitor.Database is
          exception
             when others =>
                Finalize (Stmt);
-               begin
-                  Exec (H.DB, "ROLLBACK;");
-               exception
-                  when others =>
-                     null;
-               end;
+               Try_Rollback (H.DB);
                raise;
          end;
       exception

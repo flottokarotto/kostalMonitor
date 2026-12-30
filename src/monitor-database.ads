@@ -21,7 +21,7 @@ package Monitor.Database is
    procedure Open_Writer (H : out Writer_Handle; DB_Path : String);
    procedure Close_Writer (H : in out Writer_Handle);
 
-   procedure Upsert_Device (H : in out Writer_Handle; Meta : Device_Metadata);
+   procedure Upsert_Device (H : Writer_Handle; Meta : Device_Metadata);
 
    procedure Flush_Batch
      (H          : in out Writer_Handle;

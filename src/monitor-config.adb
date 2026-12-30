@@ -167,14 +167,13 @@ package body Monitor.Config is
       Cfg : App_Config;
       I   : Positive := 1;
 
-      function Next_Arg (Flag : String) return String is
+      procedure Advance_Arg (Flag : String) is
       begin
          if I >= CL.Argument_Count then
             raise Config_Error with "Missing value for " & Flag;
          end if;
          I := I + 1;
-         return CL.Argument (I);
-      end Next_Arg;
+      end Advance_Arg;
    begin
       --  Library defaults
       Cfg.Inverter_Port := Ada_Modbus.Energy.Kostal.Default_Port;
@@ -221,57 +220,83 @@ package body Monitor.Config is
             elsif Arg = "--simulate" then
                Cfg.Simulate := True;
             elsif Arg = "--inverter-host" then
-               Cfg.Inverter_Host := To_Unbounded_String (Next_Arg (Arg));
+               Advance_Arg (Arg);
+               Cfg.Inverter_Host := To_Unbounded_String (CL.Argument (I));
             elsif Arg = "--inverter-port" then
-               Cfg.Inverter_Port := Parse_Positive (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.Inverter_Port := Parse_Positive (CL.Argument (I), Arg);
             elsif Arg = "--inverter-unit" then
-               Cfg.Inverter_Unit := Parse_Natural (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.Inverter_Unit := Parse_Natural (CL.Argument (I), Arg);
             elsif Arg = "--inverter-interval-ms" then
-               Cfg.Inverter_Interval_Ms := Clamp_Interval (Parse_Positive (Next_Arg (Arg), Arg));
+               Advance_Arg (Arg);
+               Cfg.Inverter_Interval_Ms := Clamp_Interval (Parse_Positive (CL.Argument (I), Arg));
             elsif Arg = "--inverter-db-interval-ms" then
-               Cfg.Inverter_DB_Interval_Ms := Clamp_Interval (Parse_Positive (Next_Arg (Arg), Arg));
+               Advance_Arg (Arg);
+               Cfg.Inverter_DB_Interval_Ms := Clamp_Interval (Parse_Positive (CL.Argument (I), Arg));
             elsif Arg = "--inverter-filter-tau-ms" then
-               Cfg.Inverter_Filter_Tau_Ms := Parse_Natural (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.Inverter_Filter_Tau_Ms := Parse_Natural (CL.Argument (I), Arg);
             elsif Arg = "--ksem-host" then
-               Cfg.KSEM_Host := To_Unbounded_String (Next_Arg (Arg));
+               Advance_Arg (Arg);
+               Cfg.KSEM_Host := To_Unbounded_String (CL.Argument (I));
             elsif Arg = "--ksem-port" then
-               Cfg.KSEM_Port := Parse_Positive (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.KSEM_Port := Parse_Positive (CL.Argument (I), Arg);
             elsif Arg = "--ksem-unit" then
-               Cfg.KSEM_Unit := Parse_Natural (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.KSEM_Unit := Parse_Natural (CL.Argument (I), Arg);
             elsif Arg = "--ksem-interval-ms" then
-               Cfg.KSEM_Interval_Ms := Clamp_Interval (Parse_Positive (Next_Arg (Arg), Arg));
+               Advance_Arg (Arg);
+               Cfg.KSEM_Interval_Ms := Clamp_Interval (Parse_Positive (CL.Argument (I), Arg));
             elsif Arg = "--ksem-db-interval-ms" then
-               Cfg.KSEM_DB_Interval_Ms := Clamp_Interval (Parse_Positive (Next_Arg (Arg), Arg));
+               Advance_Arg (Arg);
+               Cfg.KSEM_DB_Interval_Ms := Clamp_Interval (Parse_Positive (CL.Argument (I), Arg));
             elsif Arg = "--ksem-filter-tau-ms" then
-               Cfg.KSEM_Filter_Tau_Ms := Parse_Natural (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.KSEM_Filter_Tau_Ms := Parse_Natural (CL.Argument (I), Arg);
             elsif Arg = "--db" then
-               Cfg.DB_Path := To_Unbounded_String (Next_Arg (Arg));
+               Advance_Arg (Arg);
+               Cfg.DB_Path := To_Unbounded_String (CL.Argument (I));
             elsif Arg = "--flush-ms" then
-               Cfg.Flush_Interval_Ms := Clamp_Interval (Parse_Positive (Next_Arg (Arg), Arg));
+               Advance_Arg (Arg);
+               Cfg.Flush_Interval_Ms := Clamp_Interval (Parse_Positive (CL.Argument (I), Arg));
             elsif Arg = "--retention-days" then
-               Cfg.Retention_Days := Parse_Natural (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.Retention_Days := Parse_Natural (CL.Argument (I), Arg);
             elsif Arg = "--max-samples" then
-               Cfg.Max_Samples := Parse_Natural (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.Max_Samples := Parse_Natural (CL.Argument (I), Arg);
             elsif Arg = "--max-events" then
-               Cfg.Max_Events := Parse_Natural (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.Max_Events := Parse_Natural (CL.Argument (I), Arg);
             elsif Arg = "--event-v-high" then
-               Cfg.Events.Voltage_High_V := Parse_Float (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.Events.Voltage_High_V := Parse_Float (CL.Argument (I), Arg);
             elsif Arg = "--event-v-low" then
-               Cfg.Events.Voltage_Low_V := Parse_Float (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.Events.Voltage_Low_V := Parse_Float (CL.Argument (I), Arg);
             elsif Arg = "--event-v-unbalance" then
-               Cfg.Events.Voltage_Unbalance_Pct := Parse_Float (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.Events.Voltage_Unbalance_Pct := Parse_Float (CL.Argument (I), Arg);
             elsif Arg = "--event-f-high" then
-               Cfg.Events.Freq_High_Hz := Parse_Float (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.Events.Freq_High_Hz := Parse_Float (CL.Argument (I), Arg);
             elsif Arg = "--event-f-low" then
-               Cfg.Events.Freq_Low_Hz := Parse_Float (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.Events.Freq_Low_Hz := Parse_Float (CL.Argument (I), Arg);
             elsif Arg = "--event-temp-high" then
-               Cfg.Events.Temp_High_C := Parse_Float (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.Events.Temp_High_C := Parse_Float (CL.Argument (I), Arg);
             elsif Arg = "--http-host" then
-               Cfg.HTTP_Host := To_Unbounded_String (Next_Arg (Arg));
+               Advance_Arg (Arg);
+               Cfg.HTTP_Host := To_Unbounded_String (CL.Argument (I));
             elsif Arg = "--http-port" then
-               Cfg.HTTP_Port := Parse_Positive (Next_Arg (Arg), Arg);
+               Advance_Arg (Arg);
+               Cfg.HTTP_Port := Parse_Positive (CL.Argument (I), Arg);
             elsif Arg = "--web-root" then
-               Cfg.Web_Root := To_Unbounded_String (Next_Arg (Arg));
+               Advance_Arg (Arg);
+               Cfg.Web_Root := To_Unbounded_String (CL.Argument (I));
             else
                raise Config_Error with "Unknown argument: " & Arg;
             end if;

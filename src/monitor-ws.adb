@@ -54,8 +54,10 @@ package body Monitor.WS is
         (AWS.Net.WebSocket.Object (Socket),
          Monitor.JSON.WS_Live_JSON (Monitor.State.Live_State.Get_Snapshot));
    exception
-      when others =>
-         null;
+      when E : others =>
+         Ada.Text_IO.Put_Line
+           (Ada.Text_IO.Standard_Error,
+            "[ws] On_Open send error: " & Ada.Exceptions.Exception_Message (E));
    end On_Open;
 
    --------------

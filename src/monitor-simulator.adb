@@ -2,7 +2,9 @@
 --  Copyright (c) 2026 Florian Fischer
 --  SPDX-License-Identifier: MIT
 
+with Ada.Exceptions;
 with Ada.Numerics.Elementary_Functions; use Ada.Numerics.Elementary_Functions;
+with Ada.Text_IO;
 with Interfaces;                        use Interfaces;
 
 with Ada_Modbus;
@@ -271,8 +273,8 @@ package body Monitor.Simulator is
          St     : out Status)
       is
       begin
+         Values := [others => 0];
          if Start < Base_Addr or else (Start - Base_Addr) + Count > Reg_Size then
-            Values := [others => 0];
             St := Exception_Illegal_Address;
             return;
          end if;
@@ -320,7 +322,7 @@ package body Monitor.Simulator is
          B    : constant Natural := 70;
          V1   : constant Float := 230.2 + 0.9 * Sin (T * 0.33);
          V2   : constant Float := 229.6 + 0.8 * Cos (T * 0.29);
-         V3   : constant Float := 230.5 + 1.0 * Sin (T * 0.31);
+         V3   : constant Float := 230.5 + Sin (T * 0.31);
          Vln  : constant Float := (V1 + V2 + V3) / 3.0;
          Vll  : constant Float := Vln * 1.73205;
          Freq : constant Float := 50.0 + 0.035 * Sin (T * 0.43) + 0.01 * Cos (T * 1.1);
@@ -403,8 +405,8 @@ package body Monitor.Simulator is
          St     : out Status)
       is
       begin
+         Values := [others => 0];
          if Start < Base_Addr or else (Start - Base_Addr) + Count > Reg_Size then
-            Values := [others => 0];
             St := Exception_Illegal_Address;
             return;
          end if;
@@ -480,8 +482,10 @@ package body Monitor.Simulator is
          Disconnect (Dummy);
       end if;
    exception
-      when others =>
-         null;
+      when E : others =>
+         Ada.Text_IO.Put_Line
+           (Ada.Text_IO.Standard_Error,
+            "[sim] wake listener error: " & Ada.Exceptions.Exception_Message (E));
    end Wake_Listener;
 
    task type Physics_Task is
@@ -606,9 +610,7 @@ package body Monitor.Simulator is
                         Send_Frame (Client, Resp (0 .. Resp_L - 1), St);
                         exit when St /= Success;
                      end if;
-                  elsif St = Timeout then
-                     null;
-                  else
+                  elsif St /= Timeout then
                      exit;
                   end if;
                end loop;

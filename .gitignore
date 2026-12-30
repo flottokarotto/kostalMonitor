@@ -36,3 +36,6 @@ web/dist/
 *~
 .vscode/
 .idea/
+
+# Static analysis reports
+adalang-reports/

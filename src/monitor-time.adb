@@ -32,7 +32,7 @@ package body Monitor.Time is
          Right        => Unix_Epoch,
          Days         => Days,
          Seconds      => Secs,
-         Leap_Seconds => Leaps);
+         Leap_Seconds => Leaps);  --  adalang-analyzer: ignore Dead_Store -- rationale: POSIX epoch ms excludes leap seconds; out parameter required by Ada.Calendar.Arithmetic.Difference
       return Interfaces.Integer_64 (Days) * 86_400_000
            + Interfaces.Integer_64 (Long_Float'Truncation (Long_Float (Secs) * 1_000.0));
    end Now_Ms;
