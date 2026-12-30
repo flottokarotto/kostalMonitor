@@ -151,9 +151,9 @@ SunSpec Modbus TCP          Exact ZOH PT1 Filter             Decimator (M = T_db
 | DB Nyquist frequency $f_N$ | `0.100 Hz` | `0.250 Hz` | $f_N = f_{\text{db}} / 2$ |
 | PT1 time constant $\tau$ | `5000 ms` (`5.0 s`) | `2000 ms` (`2.0 s`) | Configurable ($\tau = 0$ disables) |
 | $-3\text{ dB}$ cutoff frequency $f_c$ | `0.0318 Hz` | `0.0796 Hz` | $f_c = 1 / (2\pi\tau)$ |
-| Attenuation at $f_N$ | **$-10.4\text{ dB}$** | **$-10.4\text{ dB}$** | $20\log_{10}\!\bigl|H(j 2\pi f_N)\bigr|$ |
-| Attenuation at $f_{\text{db}}$ (DC alias) | **$-16.1\text{ dB}$** | **$-16.1\text{ dB}$** | $20\log_{10}\!\bigl|H(j 2\pi f_{\text{db}})\bigr|$ |
-| Attenuation at $f_{\text{poll}}/2$ | **$-23.9\text{ dB}$** | **$-30.0\text{ dB}$** | $20\log_{10}\!\bigl|H(j\pi f_{\text{poll}})\bigr|$ |
+| Attenuation at $f_N$ | **$-10.4\text{ dB}$** | **$-10.4\text{ dB}$** | $20\log_{10}\!\bigl\lvert H(j 2\pi f_N)\bigr\rvert$ |
+| Attenuation at $f_{\text{db}}$ (DC alias) | **$-16.1\text{ dB}$** | **$-16.1\text{ dB}$** | $20\log_{10}\!\bigl\lvert H(j 2\pi f_{\text{db}})\bigr\rvert$ |
+| Attenuation at $f_{\text{poll}}/2$ | **$-23.9\text{ dB}$** | **$-30.0\text{ dB}$** | $20\log_{10}\!\bigl\lvert H(j\pi f_{\text{poll}})\bigr\rvert$ |
 | Approx. retention at `1 GB` (`2,000,000` rows) | **~115 days** | **~46 days** | $N_{\max} \cdot T_{\text{db}}$ |
 
 > Choosing $\tau = T_{\text{db}}$ sets $\omega_N \tau = \pi$, giving a clean, jitter-resilient balance between aliasing suppression ($-10.4\text{ dB}$ at $f_N$, $-16.1\text{ dB}$ at $f_{\text{db}}$) and transient responsiveness. Note that **first-order roll-off is $-20\text{ dB/dec}$**; if sharper attenuation is required for strongly pulsed loads, increase $\tau$ to $2\,T_{\text{db}}$ (e.g. `4000 ms` on KSEM).
