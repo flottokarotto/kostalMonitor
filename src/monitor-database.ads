@@ -1,0 +1,75 @@
+--  Monitor.Database - High-throughput WAL SQLite storage via ada-sqlite-thin
+--  Copyright (c) 2026 Florian Fischer
+--  SPDX-License-Identifier: MIT
+
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Ada_Sqlite_Thin;
+with Monitor.Time;
+with Monitor.Types; use Monitor.Types;
+
+package Monitor.Database is
+
+   type Export_Table is (Table_Inverter, Table_KSEM, Table_MPPT);
+
+   type Writer_Handle is limited private;
+
+   --  Create/migrate schema and enable WAL mode
+   procedure Initialize_Schema (DB_Path : String);
+
+   --  Dedicated writer connection with pre-prepared statements
+   procedure Open_Writer (H : out Writer_Handle; DB_Path : String);
+   procedure Close_Writer (H : in out Writer_Handle);
+
+   procedure Upsert_Device (H : in out Writer_Handle; Meta : Device_Metadata);
+
+   procedure Flush_Batch
+     (H          : in out Writer_Handle;
+      Inv_Batch  : Inverter_Sample_Array;
+      KSEM_Batch : KSEM_Sample_Array);
+
+   procedure Prune_Old_Data
+     (H         : in out Writer_Handle;
+      Cutoff_Ms : Monitor.Time.Timestamp_Ms);
+
+   --  Lock-free read-only queries for the Ada AWS web server
+   function Query_History_JSON
+     (DB_Path     : String;
+      From_Ms     : Monitor.Time.Timestamp_Ms;
+      To_Ms       : Monitor.Time.Timestamp_Ms;
+      Max_Buckets : Positive := 400) return Unbounded_String;
+
+   function Query_MPPT_History_JSON
+     (DB_Path     : String;
+      From_Ms     : Monitor.Time.Timestamp_Ms;
+      To_Ms       : Monitor.Time.Timestamp_Ms;
+      Max_Buckets : Positive := 300) return Unbounded_String;
+
+   function Query_KSEM_Phases_JSON
+     (DB_Path     : String;
+      From_Ms     : Monitor.Time.Timestamp_Ms;
+      To_Ms       : Monitor.Time.Timestamp_Ms;
+      Max_Buckets : Positive := 300) return Unbounded_String;
+
+   function Query_Energy_Summary_JSON
+     (DB_Path : String;
+      Days    : Positive := 30) return Unbounded_String;
+
+   function Export_CSV
+     (DB_Path : String;
+      Table   : Export_Table;
+      From_Ms : Monitor.Time.Timestamp_Ms;
+      To_Ms   : Monitor.Time.Timestamp_Ms) return Unbounded_String;
+
+   function Get_DB_Stats (DB_Path : String) return DB_Stats;
+
+private
+
+   type Writer_Handle is limited record
+      DB         : Ada_Sqlite_Thin.DB_Descriptor := null;
+      Stmt_Inv   : Ada_Sqlite_Thin.Sql_Statement := null;
+      Stmt_MPPT  : Ada_Sqlite_Thin.Sql_Statement := null;
+      Stmt_KSEM  : Ada_Sqlite_Thin.Sql_Statement := null;
+      Stmt_Dev   : Ada_Sqlite_Thin.Sql_Statement := null;
+   end record;
+
+end Monitor.Database;
