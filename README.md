@@ -10,6 +10,16 @@ High-resolution real-time monitoring for **Kostal solar inverters** (PLENTICORE 
 - **Web Server / REST API & WebSockets**: **Ada Web Server (AWS)** — serves the JSON/CSV REST API, the built React frontend, and a native **RFC-6455 WebSocket push stream** (`WS /ws` via `AWS.Net.WebSocket.Registry`).
 - **Frontend**: **React 19 + TypeScript + Vite + Recharts** — dark real-time dashboard with DE/EN language toggle, animated energy flow diagram, 3-phase phasor diagrams, per-string MPPT view, 3-phase KSEM analysis, battery status, daily energy balance, and CSV export.
 
+## Screenshots
+
+### Overview — Live Energy Flow & Power Timeline
+
+![KostalMonitor Overview](docs/screenshots/overview.jpg)
+
+### Inverter — MPPT Strings & Three-Phase Phasor Diagram
+
+![KostalMonitor Inverter & Phasor Diagram](docs/screenshots/inverter.jpg)
+
 ## Prerequisites
 
 - **Alire (`alr`)** >= 2.0 (automatically selects `gnat_native ^14.0` for compatibility with `aws 25.2.0`)
