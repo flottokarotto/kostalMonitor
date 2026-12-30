@@ -307,7 +307,7 @@ run_as_app "
   export PATH='/usr/local/bin:\$PATH'
   cd '${INSTALL_DIR}'
   alr -n toolchain --select '${GNAT_SPEC}' '${GPRBUILD_SPEC}'
-  alr -n build --release
+  alr -n build --release -- -XKOSTAL_BUILD_MODE=release
 "
 
 # --- Step 8: Configuration & systemd unit ---

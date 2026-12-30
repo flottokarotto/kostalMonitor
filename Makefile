@@ -12,17 +12,19 @@ FRONTEND_SRCS := $(shell find $(FRONTEND_DIR)/src $(FRONTEND_DIR)/public -type f
                  $(FRONTEND_DIR)/vite.config.ts
 
 .DEFAULT_GOAL := all
-.PHONY: all release backend backend-release frontend frontend-force test run-sim clean help
+.PHONY: all release dev backend backend-dev frontend frontend-force test run-sim clean help
 
-all: frontend backend ## Build frontend (incremental) and Ada backend (dev)
+all: frontend backend ## Build frontend (incremental) and Ada backend (release)
 
-release: frontend backend-release ## Build frontend and Ada backend (release)
+release: all ## Alias for all (release build)
 
-backend: ## Build Ada backend (development profile)
-	$(ALR) build
+dev: frontend backend-dev ## Build frontend and Ada backend (dev/debug with assertions)
 
-backend-release: ## Build Ada backend (release profile)
-	$(ALR) build --release
+backend: ## Build Ada backend (release profile, -O2)
+	$(ALR) build --release -- -XKOSTAL_BUILD_MODE=release
+
+backend-dev: ## Build Ada backend (development profile, -g -Og -gnata)
+	$(ALR) build --development -- -XKOSTAL_BUILD_MODE=dev
 
 $(FRONTEND_DIST): $(FRONTEND_SRCS)
 	@if [ ! -d "$(FRONTEND_DIR)/node_modules" ]; then \

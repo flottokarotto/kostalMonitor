@@ -31,10 +31,10 @@ High-resolution real-time monitoring for **Kostal solar inverters** (PLENTICORE 
 Using the included [Makefile](Makefile) (builds the React frontend incrementally when sources change):
 
 ```bash
-make              # frontend + Ada backend (dev)
-make release      # frontend + Ada backend (release)
+make              # frontend + Ada backend (release, -O2)
+make dev          # frontend + Ada backend (debug + assertions)
 make frontend     # React dashboard only -> web/dist
-make backend      # Ada backend only -> bin/kostal_monitor
+make backend      # Ada backend only (release) -> bin/kostal_monitor
 make test         # build & run Ada unit/integration tests
 make clean        # remove build artifacts (keeps *.db and node_modules)
 ```
@@ -49,7 +49,7 @@ npm run build
 cd ..
 
 # 2. Build Ada backend -> bin/kostal_monitor
-alr build
+alr build --release -- -XKOSTAL_BUILD_MODE=release
 ```
 
 ## Usage
