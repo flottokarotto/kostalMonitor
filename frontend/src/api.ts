@@ -289,6 +289,29 @@ export interface SystemStatusResponse {
   };
 }
 
+export type WsConnectionState = 'connecting' | 'live' | 'reconnecting' | 'paused';
+
+export interface WsMpptPush {
+  ts_ms: number;
+  strings: Array<{
+    id: number;
+    voltage_v: number | null;
+    current_a: number | null;
+    power_w: number | null;
+  }>;
+}
+
+export type WsMessage =
+  | { type: 'live'; data: LiveSnapshot }
+  | {
+      type: 'sample';
+      ts_ms: number;
+      history_point: HistoryPoint;
+      ksem_phase: KsemPhasePoint | null;
+      mppt: WsMpptPush | null;
+    }
+  | { type: 'event'; data: Omit<EventItem, 'id' | 'peak_ts_ms'> };
+
 async function fetchJSON<T>(url: string): Promise<T> {
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) {

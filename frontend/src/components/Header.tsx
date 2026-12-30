@@ -1,5 +1,5 @@
-import { Activity, AlertTriangle, BatteryCharging, Compass, Cpu, Gauge, LayoutDashboard, Sun, Zap } from 'lucide-react';
-import type { LiveSnapshot } from '../api';
+import { Activity, AlertTriangle, BatteryCharging, Compass, Cpu, Gauge, LayoutDashboard, RefreshCw, Sun, Zap } from 'lucide-react';
+import type { LiveSnapshot, WsConnectionState } from '../api';
 import { TIME_RANGES } from '../format';
 import { useI18n } from '../i18n';
 
@@ -9,8 +9,10 @@ interface HeaderProps {
   live: LiveSnapshot | null;
   activeTab: TabId;
   onTabChange: (tab: TabId) => void;
-  refreshMs: number;
-  onRefreshChange: (ms: number) => void;
+  paused: boolean;
+  onTogglePause: (paused: boolean) => void;
+  wsState: WsConnectionState;
+  onRefreshNow: () => void;
   rangeMs: number;
   onRangeChange: (ms: number) => void;
 }
@@ -19,8 +21,10 @@ export function Header({
   live,
   activeTab,
   onTabChange,
-  refreshMs,
-  onRefreshChange,
+  paused,
+  onTogglePause,
+  wsState,
+  onRefreshNow,
   rangeMs,
   onRangeChange,
 }: HeaderProps) {
@@ -28,12 +32,14 @@ export function Header({
   const inv = live?.stats.inverter;
   const ksem = live?.stats.ksem;
 
-  const refreshOptions = [
-    { label: '250ms', ms: 250 },
-    { label: '500ms', ms: 500 },
-    { label: '1s', ms: 1000 },
-    { label: t.pause, ms: 0 },
-  ];
+  const wsLabel =
+    wsState === 'live'
+      ? t.wsLive
+      : wsState === 'paused'
+        ? t.wsPaused
+        : wsState === 'reconnecting'
+          ? t.wsReconnecting
+          : t.wsConnecting;
 
   const tabs: Array<{ id: TabId; label: string; Icon: typeof LayoutDashboard }> = [
     { id: 'overview', label: t.tabOverview, Icon: LayoutDashboard },
@@ -61,6 +67,10 @@ export function Header({
           {live?.simulate && (
             <span className="pill sim">{t.simulation}</span>
           )}
+          <span className={`pill ${wsState === 'live' ? 'online' : wsState === 'paused' ? '' : 'offline'}`} title="WebSocket /ws">
+            <span className="dot" />
+            {wsLabel}
+          </span>
           <span className={`pill ${inv?.connected ? 'online' : 'offline'}`}>
             <span className="dot" />
             {t.invShort}: {inv?.connected ? `${inv.effective_hz.toFixed(1)} Hz · ${inv.last_rtt_ms.toFixed(0)} ms` : t.offline}
@@ -126,18 +136,33 @@ export function Header({
             ))}
           </div>
 
-          <div className="seg" title={t.refreshTitle}>
-            {refreshOptions.map((opt) => (
-              <button
-                key={opt.ms}
-                type="button"
-                className={`seg-btn ${refreshMs === opt.ms ? 'active' : ''}`}
-                onClick={() => onRefreshChange(opt.ms)}
-              >
-                {opt.label}
-              </button>
-            ))}
+          <div className="seg" title={t.wsStreamTitle}>
+            <button
+              type="button"
+              className={`seg-btn ${!paused ? 'active' : ''}`}
+              onClick={() => onTogglePause(false)}
+            >
+              Live
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${paused ? 'active' : ''}`}
+              onClick={() => onTogglePause(true)}
+            >
+              {t.pause}
+            </button>
           </div>
+
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '0.35rem 0.6rem' }}
+            onClick={onRefreshNow}
+            title={t.refreshNow}
+            aria-label={t.refreshNow}
+          >
+            <RefreshCw size={14} />
+          </button>
         </div>
       </div>
     </>

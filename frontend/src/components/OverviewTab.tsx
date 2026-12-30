@@ -263,9 +263,9 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
                   ]}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="yield_kwh" name={t.pvYield} fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="export_kwh" name={t.exportLabel} fill="#10b981" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="import_kwh" name={t.importLabel} fill="#ef4444" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="yield_kwh" name={t.pvYield} fill="#f59e0b" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                <Bar dataKey="export_kwh" name={t.exportLabel} fill="#10b981" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                <Bar dataKey="import_kwh" name={t.importLabel} fill="#ef4444" radius={[4, 4, 0, 0]} isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>

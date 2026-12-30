@@ -22,6 +22,12 @@ export interface Translations {
   pause: string;
   rangeTitle: string;
   refreshTitle: string;
+  wsStreamTitle: string;
+  wsLive: string;
+  wsPaused: string;
+  wsConnecting: string;
+  wsReconnecting: string;
+  refreshNow: string;
   connIssue: string;
   connectingBackend: string;
   httpErrorPrefix: string;
@@ -225,6 +231,12 @@ const DE: Translations = {
   pause: 'Pause',
   rangeTitle: 'Zeitfenster für Diagramme',
   refreshTitle: 'Live-Aktualisierungsrate',
+  wsStreamTitle: 'WebSocket-Livestream (/ws)',
+  wsLive: 'WS Live',
+  wsPaused: 'WS Pause',
+  wsConnecting: 'WS Verbinde...',
+  wsReconnecting: 'WS Reconnect...',
+  refreshNow: 'Jetzt aktualisieren',
   connIssue: 'Verbindungsproblem',
   connectingBackend: 'Verbinde mit KostalMonitor Backend',
   httpErrorPrefix: 'HTTP',
@@ -420,6 +432,12 @@ const EN: Translations = {
   pause: 'Pause',
   rangeTitle: 'Chart time window',
   refreshTitle: 'Live refresh rate',
+  wsStreamTitle: 'WebSocket live stream (/ws)',
+  wsLive: 'WS Live',
+  wsPaused: 'WS Paused',
+  wsConnecting: 'WS Connecting...',
+  wsReconnecting: 'WS Reconnecting...',
+  refreshNow: 'Refresh now',
   connIssue: 'Connection issue',
   connectingBackend: 'Connecting to KostalMonitor backend',
   httpErrorPrefix: 'HTTP',

@@ -13,10 +13,10 @@ import { useI18n } from './i18n';
 export function App() {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<TabId>('overview');
-  const [refreshMs, setRefreshMs] = useState<number>(500);
+  const [paused, setPaused] = useState<boolean>(false);
   const [rangeMs, setRangeMs] = useState<number>(60_000);
 
-  const data = useMonitorData(refreshMs, rangeMs, activeTab);
+  const data = useMonitorData(paused, rangeMs, activeTab);
 
   return (
     <div className="app-shell">
@@ -24,8 +24,10 @@ export function App() {
         live={data.live}
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        refreshMs={refreshMs}
-        onRefreshChange={setRefreshMs}
+        paused={paused}
+        onTogglePause={setPaused}
+        wsState={data.wsState}
+        onRefreshNow={data.refreshNow}
         rangeMs={rangeMs}
         onRangeChange={setRangeMs}
       />
