@@ -5,13 +5,23 @@
 inverter_host = 192.168.1.50
 inverter_port = 1502
 inverter_unit = 71
-inverter_interval_ms = 500
+# Schnelles Oversampling-Abfrageintervall (ms)
+inverter_interval_ms = 1000
+# Dezimiertes SQLite-Schreibintervall (ms)
+inverter_db_interval_ms = 5000
+# PT1 Anti-Aliasing-Zeitkonstante tau in ms (0 = deaktiviert)
+inverter_filter_tau_ms = 5000
 
 # Kostal Smart Energy Meter (KSEM G1/G2)
 ksem_host = 192.168.1.100
 ksem_port = 502
 ksem_unit = 1
-ksem_interval_ms = 250
+# Schnelles Oversampling-Abfrageintervall (ms)
+ksem_interval_ms = 200
+# Dezimiertes SQLite-Schreibintervall (ms)
+ksem_db_interval_ms = 2000
+# PT1 Anti-Aliasing-Zeitkonstante tau in ms (0 = deaktiviert)
+ksem_filter_tau_ms = 2000
 
 # SQLite-Datenbank (WAL-Modus)
 db_path = kostal_monitor.db

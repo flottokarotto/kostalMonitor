@@ -4,7 +4,7 @@ High-resolution real-time monitoring for **Kostal solar inverters** (PLENTICORE 
 
 ## Architecture
 
-- **Modbus/SunSpec Polling**: [`AdaModbus`](https://github.com/flottokarotto/AdaModbus) — persistent TCP connections with coalesced FC03 block reads and drift-free `delay until` pacing down to **100 ms** intervals.
+- **Modbus/SunSpec Polling**: [`AdaModbus`](https://github.com/flottokarotto/AdaModbus) — persistent TCP connections with coalesced FC03 block reads, drift-free `delay until` pacing down to **100 ms**, and **oversampled ZOH-discretized PT1 anti-aliasing filtering** prior to database decimation.
 - **Database**: [`ada-sqlite-thin`](https://github.com/flottokarotto/ada-sqlite-thin) — SQLite in **WAL mode** (`synchronous=NORMAL`), prepared statements, batched write transactions on a dedicated writer task, lock-free read-only queries, and configurable **ring-buffer overflow eviction** (`--max-samples`, default `2300000` rows per table ≈ `1 GB`, `0` = unlimited).
 - **JSON**: [`ada-json`](https://github.com/flottokarotto/ada-json) — DOM construction, RFC 8259 serialization, and validation with native `Int_64` support.
 - **Web Server / REST API**: **Ada Web Server (AWS)** — serves both the JSON/CSV REST API and the built React frontend.
@@ -35,8 +35,10 @@ alr build
 
 ```bash
 ./bin/kostal_monitor \
-  --inverter-host 192.168.1.50 --inverter-port 1502 --inverter-unit 71 --inverter-interval-ms 1000 \
-  --ksem-host 192.168.1.100 --ksem-port 502 --ksem-unit 1 --ksem-interval-ms 200 \
+  --inverter-host 192.168.1.50 --inverter-port 1502 --inverter-unit 71 \
+  --inverter-interval-ms 1000 --inverter-db-interval-ms 5000 --inverter-filter-tau-ms 5000 \
+  --ksem-host 192.168.1.100 --ksem-port 502 --ksem-unit 1 \
+  --ksem-interval-ms 200 --ksem-db-interval-ms 2000 --ksem-filter-tau-ms 2000 \
   --db kostal_monitor.db \
   --http-port 8080
 ```
@@ -67,8 +69,124 @@ Open `http://localhost:8080` in your browser.
 | `GET /api/mppt/history?from=<ms>&to=<ms>&buckets=<n>` | Per-string MPPT time series (V, A, W) |
 | `GET /api/ksem/phases?from=<ms>&to=<ms>&buckets=<n>` | 3-phase history (L1/L2/L3 W, V, A, frequency, VA, VAR, PF) |
 | `GET /api/energy/summary?days=<n>` | Daily energy balance (yield, grid import, grid export in kWh) |
-| `GET /api/status` | Device metadata, poller statistics, config summary (incl. `max_samples`), and SQLite row counts / file size |
+| `GET /api/status` | Device metadata, poller statistics, config summary (incl. `max_samples`, DB intervals, and PT1 `tau` values), and SQLite row counts / file size |
 | `GET /api/export.csv?table=inverter\|ksem\|mppt&from=<ms>&to=<ms>` | CSV export for the selected time window |
+
+## Signal Processing & Anti-Aliasing (PT1 Oversampling & Decimation)
+
+Writing telemetry directly at a slow polling rate violates the Nyquist–Shannon sampling theorem whenever load transients or cloud-edge irradiance swings contain spectral energy above half the database write rate. **KostalMonitor** therefore decouples the **field acquisition rate** ($f_{\text{poll}}$) from the **SQLite storage rate** ($f_{\text{db}}$) using an **oversampling → PT1 low-pass → decimation** pipeline (`src/monitor-filter.ads/.adb`).
+
+### 1. Frequency Regimes & Why Post-Filtering Cannot Undo Aliasing
+
+Two distinct frequency bands exist in a residential PV / smart-meter installation:
+
+| Band | Typical Sources | Where Anti-Aliasing Happens |
+|---|---|---|
+| $50\text{ Hz}$ fundamental & harmonics ($100\text{ Hz} \dots \text{kHz}$) | AC sine wave, inverter PWM, switching loads | **Inside the hardware**: both KSEM and PLENTICORE sample at kHz rates and integrate RMS/active/reactive power over integer grid cycles before updating Modbus registers. |
+| Sub-Hz to few-Hz transients ($0.05\text{–}2.5\text{ Hz}$) | Pulsed induction hobs, PWM heating rods, compressor cycling, fast cloud edges | **Inside KostalMonitor**: a slow poll alone irreversibly folds components above $f_N = f_{\text{db}}/2$ into the baseband as alias frequencies. |
+
+By the **Nyquist–Shannon sampling theorem**, band-limiting **must happen before decimation**:
+
+$$f_{\text{alias}} = \bigl| f - k \cdot f_{\text{db}} \bigr| \quad \text{for } k \in \mathbb{Z} \text{ such that } f_{\text{alias}} \in \bigl[0,\, f_{\text{db}}/2\bigr]$$
+
+Applying a low-pass filter *after* polling slowly at $T_{\text{db}}$ cannot separate aliased energy from real slow signals — the spectral folding has already occurred at the sampler. Oversampling at $T_{\text{poll}} \ll T_{\text{db}}$, filtering digitally with a PT1 element, and only then decimating to $T_{\text{db}}$ preserves the baseband while attenuating fold-over components.
+
+### 2. Pipeline Architecture & Default Parameters
+
+```
+SunSpec Modbus TCP          Exact ZOH PT1 Filter             Decimator (M = T_db / T_poll)
+ (high rate f_poll)         (per analog channel)              (Persist = True every T_db)
+┌──────────────────┐       ┌─────────────────────┐          ┌──────────────────────────────┐
+│ Inverter: 1.0 Hz │──────►│ y_k = y_{k-1} +     │─────────►│ SQLite: 0.2 Hz  (5000 ms)    │
+│ KSEM:     5.0 Hz │       │   α_k (x_k - y_{k-1})│    │    │ SQLite: 0.5 Hz  (2000 ms)    │
+└──────────────────┘       └─────────────────────┘    │    └──────────────────────────────┘
+                                                       │
+                                                       └───► Live State / Web UI (/api/live)
+                                                             (updated at full f_poll)
+```
+
+| Parameter | Inverter (default) | KSEM (default) | Formula |
+|---|---|---|---|
+| Poll interval $T_{\text{poll}}$ / rate $f_{\text{poll}}$ | `1000 ms` (`1.0 Hz`) | `200 ms` (`5.0 Hz`) | $f_{\text{poll}} = 1/T_{\text{poll}}$ |
+| DB write interval $T_{\text{db}}$ / rate $f_{\text{db}}$ | `5000 ms` (`0.2 Hz`) | `2000 ms` (`0.5 Hz`) | $f_{\text{db}} = 1/T_{\text{db}}$ |
+| Decimation factor $M$ | `5` | `10` | $M = T_{\text{db}} / T_{\text{poll}}$ |
+| DB Nyquist frequency $f_N$ | `0.100 Hz` | `0.250 Hz` | $f_N = f_{\text{db}} / 2$ |
+| PT1 time constant $\tau$ | `5000 ms` (`5.0 s`) | `2000 ms` (`2.0 s`) | Configurable ($\tau = 0$ disables) |
+| $-3\text{ dB}$ cutoff frequency $f_c$ | `0.0318 Hz` | `0.0796 Hz` | $f_c = 1 / (2\pi\tau)$ |
+| Attenuation at $f_N$ | **$-10.4\text{ dB}$** | **$-10.4\text{ dB}$** | $20\log_{10}\!\bigl|H(j 2\pi f_N)\bigr|$ |
+| Attenuation at $f_{\text{db}}$ (DC alias) | **$-16.1\text{ dB}$** | **$-16.1\text{ dB}$** | $20\log_{10}\!\bigl|H(j 2\pi f_{\text{db}})\bigr|$ |
+| Attenuation at $f_{\text{poll}}/2$ | **$-23.9\text{ dB}$** | **$-30.0\text{ dB}$** | $20\log_{10}\!\bigl|H(j\pi f_{\text{poll}})\bigr|$ |
+| Approx. retention at `1 GB` (`2,300,000` rows) | **~133 days** | **~53 days** | $N_{\max} \cdot T_{\text{db}}$ |
+
+> Choosing $\tau = T_{\text{db}}$ sets $\omega_N \tau = \pi$, giving a clean, jitter-resilient balance between aliasing suppression ($-10.4\text{ dB}$ at $f_N$, $-16.1\text{ dB}$ at $f_{\text{db}}$) and transient responsiveness. Note that **first-order roll-off is $-20\text{ dB/dec}$**; if sharper attenuation is required for strongly pulsed loads, increase $\tau$ to $2\,T_{\text{db}}$ (e.g. `4000 ms` on KSEM).
+
+### 3. Continuous-Time PT1 System Dynamics
+
+A PT1 (proportional first-order lag) element obeys the linear constant-coefficient ODE:
+
+$$\tau\,\frac{dy(t)}{dt} + y(t) = x(t)$$
+
+with Laplace transfer function (single real pole at $s = -1/\tau$):
+
+$$H(s) = \frac{Y(s)}{X(s)} = \frac{1}{1 + \tau s}$$
+
+Evaluating along the imaginary axis $s = j\omega$ ($\omega = 2\pi f$) yields:
+
+- **Magnitude response (Bode gain)**:
+  $$\bigl|H(j\omega)\bigr| = \frac{1}{\sqrt{1 + (\omega\tau)^2}}, \qquad |H|_{\text{dB}} = -10 \log_{10}\!\bigl(1 + (\omega\tau)^2\bigr)$$
+  At the cutoff frequency $f_c = \frac{1}{2\pi\tau}$ ($\omega_c\tau = 1$), $|H(j\omega_c)| = 1/\sqrt{2} \approx -3.01\text{ dB}$. For $\omega\tau \gg 1$, the slope approaches **$-20\text{ dB/decade}$**.
+- **Phase response**:
+  $$\varphi(\omega) = -\arctan(\omega\tau)$$
+- **Group delay**:
+  $$\tau_g(\omega) = -\frac{d\varphi}{d\omega} = \frac{\tau}{1 + (\omega\tau)^2} \quad \Longrightarrow \quad \tau_g(0) = \tau$$
+  Low-frequency trends are simply delayed by approximately $\tau$ seconds without distortion or ringing (zero overshoot, monotonically positive impulse response).
+- **Step response** for a unit step $x(t) = u(t)$ from $y(0) = 0$:
+  $$y(t) = 1 - e^{-t/\tau}$$
+  - $t = 1\tau$: $63.21\%$
+  - $t = 3\tau$: $95.02\%$
+  - $t = 5\tau$: $99.33\%$
+
+### 4. Exact Zero-Order-Hold (ZOH) Discretization
+
+Because Modbus TCP polling exhibits real-world round-trip-time (RTT) jitter (especially on inverters where RTT can vary between `400 ms` and `600 ms`), fixed-step forward Euler ($y_k = y_{k-1} + \frac{T}{\tau}(x_k - y_{k-1})$) introduces gain errors and can even become unstable if $\Delta t_k > 2\tau$.
+
+Instead, KostalMonitor uses the **exact zero-order-hold (ZOH)** discretization driven by the monotonic clock delta $\Delta t_k = t_k - t_{k-1}$ (`Monitor.Time.Monotonic_Ms`):
+
+$$y_k = y_{k-1} + \alpha_k \,(x_k - y_{k-1}), \qquad \alpha_k = 1 - e^{-\Delta t_k / \tau}$$
+
+Properties of this formulation (implemented in `Long_Float` precision):
+
+1. **Exact time-step invariance**: For a piecewise-constant input, $N$ small steps summing to $\sum \Delta t_k = \Delta T$ produce the *identical* state as a single step of duration $\Delta T$ (verified by unit test: $10 \times 200\text{ ms} \equiv 1 \times 2000\text{ ms}$).
+2. **Unconditional stability**: For every $\Delta t_k \ge 0$ and $\tau > 0$, $\alpha_k \in [0, 1)$, so the discrete pole $p_k = 1 - \alpha_k = e^{-\Delta t_k/\tau}$ always lies strictly inside the unit circle. For $\Delta t_k / \tau \ge 50$, $\alpha_k$ saturates cleanly to `1.0` to avoid underflow.
+3. **Cold-start initialization**: On the first valid sample (and after any reconnect via `Reset`), the filter state snaps directly to `Raw` instead of starting from `0.0` — eliminating artificial startup ramps on voltages (`230 V`), grid frequency (`50 Hz`), and battery SoC.
+4. **NaN / invalid-float guard**: Non-finite inputs (`not Val'Valid`) hold the previous valid state rather than poisoning the IIR accumulator.
+5. **Independent of wall-clock jumps**: $\Delta t_k$ uses the monotonic clock, so NTP step adjustments never perturb filter dynamics.
+
+### 5. Channel Classification — Why Cumulative Energy Counters Are Never Filtered
+
+Not every register is suited for a PT1 filter:
+
+- **Filtered (instantaneous analog quantities)**: Active/apparent/reactive power (`W`, `VA`, `VAR`), phase voltages (`V`), currents (`A`), grid frequency (`Hz`), power factor (`PF`), temperatures (`°C`), battery `SOC`/`SOH`/cell voltages, and per-string MPPT `V`/`A`/`W`.
+- **Never filtered (passed through raw)**:
+  - **Cumulative energy counters** (`ac_energy_wh`, `total_imp_wh`, `total_exp_wh`): A PT1 is a **Type-0** system. On a constant-power load producing an energy ramp $E(t) = P \cdot t$, its Laplace transform error is:
+    $$E_{\text{err}}(s) = \bigl(1 - H(s)\bigr)\frac{P}{s^2} = \frac{\tau s}{1 + \tau s}\frac{P}{s^2} \;\xrightarrow{\;\text{Final Value Theorem}\;}\; e_\infty = \lim_{s \to 0} s E_{\text{err}}(s) = \tau \cdot P$$
+    Filtering energy counters would introduce a **permanent steady-state lag error proportional to power** and distort energy deltas across load transitions.
+  - **Discrete states & diagnostics**: `ts_ms`, `op_state`, `has_storage`, `bat_cycles`, `bat_status`, `bat_alarm`, `mppt_count`, `rtt_ms`.
+
+### 6. Tuning & Configuration
+
+All parameters can be set via CLI flags or the config file (`kostal_monitor.conf`):
+
+| CLI Flag | Config Key | Default | Notes |
+|---|---|---|---|
+| `--inverter-interval-ms` | `inverter_interval_ms` | `1000` | Fast poll interval ($\ge 100\text{ ms}$) |
+| `--inverter-db-interval-ms` | `inverter_db_interval_ms` | `5000` | Decimated SQLite write interval ($\ge 100\text{ ms}$) |
+| `--inverter-filter-tau-ms` | `inverter_filter_tau_ms` | `5000` | PT1 time constant $\tau$ in ms (`0` = bypass filter) |
+| `--ksem-interval-ms` | `ksem_interval_ms` | `200` | Fast poll interval ($\ge 100\text{ ms}$) |
+| `--ksem-db-interval-ms` | `ksem_db_interval_ms` | `2000` | Decimated SQLite write interval ($\ge 100\text{ ms}$) |
+| `--ksem-filter-tau-ms` | `ksem_filter_tau_ms` | `2000` | PT1 time constant $\tau$ in ms (`0` = bypass filter) |
+
+To disable both filtering and decimation (raw 1:1 logging), set `--ksem-filter-tau-ms 0 --ksem-db-interval-ms 200` (and analogously for the inverter).
 
 ## Database Schema (SQLite)
 
@@ -176,7 +294,7 @@ CREATE TABLE IF NOT EXISTS ksem_samples (
 
 - **Timestamps**: `ts_ms` is the UTC Unix epoch timestamp in **milliseconds** across all sample tables.
 - **Sign conventions**: `ksem_samples.total_power_w` is positive for **grid import** and negative for **grid export**; `inverter_samples.bat_power_w` is positive when **charging** and negative when **discharging**.
-- **Storage size & ring-buffer overflow**: Measured on real hardware, one inverter sample uses ~`143 B`, one MPPT row ~`34 B` (`WITHOUT ROWID`), and one KSEM sample ~`179 B`. With `--max-samples` (default: `2300000` rows per table ≈ `1 GB`), the database operates as a ring buffer and automatically evicts the oldest entries from `inverter_samples` (including matching `mppt_samples`) and independently from `ksem_samples`. At `200 ms` KSEM / `1000 ms` inverter intervals, `1 GB` holds ~**5.3 days** of KSEM data and ~**26.6 days** of inverter data.
+- **Storage size & ring-buffer overflow**: Measured on real hardware, one inverter sample uses ~`143 B`, one MPPT row ~`34 B` (`WITHOUT ROWID`), and one KSEM sample ~`179 B`. With `--max-samples` (default: `2300000` rows per table ≈ `1 GB`), the database operates as a ring buffer and automatically evicts the oldest entries from `inverter_samples` (including matching `mppt_samples`) and independently from `ksem_samples`. At the default decimated write intervals (`2000 ms` KSEM / `5000 ms` inverter), `1 GB` holds ~**53 days** of KSEM data and ~**133 days** of inverter data (vs. ~5.3 / ~26.6 days when writing undecimated `200 ms` / `1000 ms` raw samples).
 
 ## Tests
 
