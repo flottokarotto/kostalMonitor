@@ -365,9 +365,36 @@ alr exec -- gprbuild -j0 -p -P tests/kostal_monitor_tests.gpr
 ./tests/bin/test_kostal_monitor
 ```
 
-## Systemd Service
+## Systemd Service & Raspberry Pi Install
 
-See [deploy/kostal-monitor.service](deploy/kostal-monitor.service) and [kostal_monitor.conf.example](kostal_monitor.conf.example).
+For 64-bit **Raspberry Pi OS / Debian / Ubuntu (`aarch64` or `x86_64`)**, use the idempotent installer [deploy/install-rpi.sh](deploy/install-rpi.sh). It installs build dependencies, Node.js 22 LTS, Alire 2.1.1, a self-contained GNAT 14.2.1 toolchain inside `/opt/kostalMonitor/.alire`, builds both the React dashboard and the Ada release binary, creates `/etc/kostal_monitor.conf`, and enables the hardened `kostal-monitor.service` systemd unit.
+
+### One-Line Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/flottokarotto/kostalMonitor/main/deploy/install-rpi.sh \
+  | sudo bash -s -- --inverter-host 192.168.1.50 --ksem-host 192.168.1.100
+```
+
+### From a Local Clone
+
+```bash
+sudo ./deploy/install-rpi.sh --inverter-host 192.168.1.50 --ksem-host 192.168.1.100
+```
+
+Re-running the script updates the repository, rebuilds, and restarts the service while preserving `/etc/kostal_monitor.conf` and `/var/lib/kostal-monitor/kostal_monitor.db`.
+
+Common options: `--http-port <port>`, `--install-dir <dir>`, `--data-dir <dir>`, `--skip-frontend`, `--uninstall`.
+
+```bash
+sudo systemctl status kostal-monitor
+sudo systemctl restart kostal-monitor
+journalctl -u kostal-monitor -f
+```
+
+> **Note:** Prebuilt Alire & GNAT 14 binaries require **64-bit** Raspberry Pi OS (`aarch64`). On boards with less than `1.5 GB` total RAM + swap, enable temporary swap before compiling.
+
+Manual deployment files: [deploy/kostal-monitor.service](deploy/kostal-monitor.service) and [kostal_monitor.conf.example](kostal_monitor.conf.example).
 
 ## Note on GNAT 14
 
