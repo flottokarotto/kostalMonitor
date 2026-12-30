@@ -7,7 +7,7 @@ High-resolution real-time monitoring for **Kostal solar inverters** (PLENTICORE 
 - **Modbus/SunSpec Polling**: [`AdaModbus`](https://github.com/flottokarotto/AdaModbus) — persistent TCP connections with coalesced FC03 block reads, drift-free `delay until` pacing down to **100 ms**, and **oversampled ZOH-discretized PT1 anti-aliasing filtering** prior to database decimation.
 - **Database**: [`ada-sqlite-thin`](https://github.com/flottokarotto/ada-sqlite-thin) — SQLite in **WAL mode** (`synchronous=NORMAL`), prepared statements, batched write transactions on a dedicated writer task, lock-free read-only queries, clock-jump-safe surrogate `id` primary keys (`user_version = 2`), and configurable **FIFO ring-buffer overflow eviction** (`--max-samples`, default `2000000` rows per table ≈ `1 GB`, `0` = unlimited).
 - **JSON**: [`ada-json`](https://github.com/flottokarotto/ada-json) — DOM construction, RFC 8259 serialization, and validation with native `Int_64` support.
-- **Web Server / REST API**: **Ada Web Server (AWS)** — serves both the JSON/CSV REST API and the built React frontend.
+- **Web Server / REST API & WebSockets**: **Ada Web Server (AWS)** — serves the JSON/CSV REST API, the built React frontend, and a native **RFC-6455 WebSocket push stream** (`WS /ws` via `AWS.Net.WebSocket.Registry`).
 - **Frontend**: **React 19 + TypeScript + Vite + Recharts** — dark real-time dashboard with DE/EN language toggle, animated energy flow diagram, 3-phase phasor diagrams, per-string MPPT view, 3-phase KSEM analysis, battery status, daily energy balance, and CSV export.
 
 ## Prerequisites
@@ -60,7 +60,19 @@ Starts two real SunSpec Modbus TCP servers on `127.0.0.1:11502` (PLENTICORE plus
 
 Open `http://localhost:8080` in your browser.
 
-## REST API
+## REST & WebSocket API
+
+### Real-Time WebSocket Stream (`WS /ws`)
+
+The React dashboard connects to `ws://<host>:<port>/ws` for server-pushed updates instead of high-frequency REST polling:
+
+| Message `type` | Trigger | Description |
+|---|---|---|
+| `"live"` | On connect & whenever new live telemetry arrives | Full live snapshot (`inverter`, `ksem`, `derived`, `stats`, `active_events`) |
+| `"sample"` | Each decimated DB sample (`2 s` KSEM / `5 s` inverter) | Incremental `history_point`, `ksem_phase`, and `mppt` entries appended directly to open charts |
+| `"event"` | Immediately on event open/escalation/clear/trace | Triggers instant UI event log refresh (no polling delay) |
+
+### REST Endpoints
 
 | Endpoint | Description |
 |---|---|
