@@ -21,6 +21,7 @@ interface PhasorDiagramProps {
   powerFactor: number;
   frequencyHz: number;
   showGridMetrics?: boolean;
+  inactive?: boolean;
   phases: [PhasorPhaseInput, PhasorPhaseInput, PhasorPhaseInput];
 }
 
@@ -70,6 +71,7 @@ export function PhasorDiagram({
   powerFactor,
   frequencyHz,
   showGridMetrics = true,
+  inactive = false,
   phases,
 }: PhasorDiagramProps) {
   const { t } = useI18n();
@@ -235,7 +237,7 @@ export function PhasorDiagram({
             <text x={cx - outerR - 6} y={cy - 5} fontSize="9" textAnchor="end" fill={axisLabelColor}>180°</text>
             <text x={cx} y={cy + outerR + 12} fontSize="9" textAnchor="middle" fill={axisLabelColor}>-90°</text>
 
-            {showL1Arc && (
+            {showL1Arc && !inactive && (
               <path
                 d={`M ${cx + arcR} ${cy} A ${arcR} ${arcR} 0 0 ${sweepFlag} ${arcEndX} ${arcEndY}`}
                 fill="none"
@@ -273,7 +275,7 @@ export function PhasorDiagram({
               )
             ))}
 
-            {computed.map((p) => (
+            {!inactive && computed.map((p) => (
               p.iLen > 2 && (
                 <g key={`i-${p.label}`}>
                   <line
@@ -309,10 +311,10 @@ export function PhasorDiagram({
         </div>
 
         <div className="phasor-table">
-          <div className="phasor-row"><span>{t.apparentPower}:</span><strong>{fmtKVA(apparentVA)}</strong></div>
-          <div className="phasor-row"><span>{t.realPower}:</span><strong>{fmtKW(realW)}</strong></div>
-          <div className="phasor-row"><span>{t.reactivePower}:</span><strong>{fmtKVAR(reactiveVAR)}</strong></div>
-          <div className={`phasor-row${showGridMetrics ? '' : ' phasor-sep'}`}><span>{t.powerFactor}:</span><strong>{fmtPowerFactor(powerFactor, realW, apparentVA, reactiveVAR, maxI, t.inductive, t.capacitive)}</strong></div>
+          <div className="phasor-row"><span>{t.apparentPower}:</span><strong>{inactive ? '—' : fmtKVA(apparentVA)}</strong></div>
+          <div className="phasor-row"><span>{t.realPower}:</span><strong>{inactive ? '—' : fmtKW(realW)}</strong></div>
+          <div className="phasor-row"><span>{t.reactivePower}:</span><strong>{inactive ? '—' : fmtKVAR(reactiveVAR)}</strong></div>
+          <div className={`phasor-row${showGridMetrics ? '' : ' phasor-sep'}`}><span>{t.powerFactor}:</span><strong>{inactive ? '—' : fmtPowerFactor(powerFactor, realW, apparentVA, reactiveVAR, maxI, t.inductive, t.capacitive)}</strong></div>
           {showGridMetrics && (
             <>
               <div className="phasor-row phasor-sep"><span>{t.frequency}:</span><strong>{frequencyHz.toFixed(2)} Hz</strong></div>
@@ -327,13 +329,13 @@ export function PhasorDiagram({
             </>
           )}
 
-          <div className="phasor-row"><span>{t.current} L1:</span><strong>{phases[0].currentA.toFixed(2)} A</strong></div>
-          <div className="phasor-row"><span>{t.current} L2:</span><strong>{phases[1].currentA.toFixed(2)} A</strong></div>
-          <div className="phasor-row phasor-sep"><span>{t.current} L3:</span><strong>{phases[2].currentA.toFixed(2)} A</strong></div>
+          <div className="phasor-row"><span>{t.current} L1:</span><strong>{inactive ? '—' : `${phases[0].currentA.toFixed(2)} A`}</strong></div>
+          <div className="phasor-row"><span>{t.current} L2:</span><strong>{inactive ? '—' : `${phases[1].currentA.toFixed(2)} A`}</strong></div>
+          <div className="phasor-row phasor-sep"><span>{t.current} L3:</span><strong>{inactive ? '—' : `${phases[2].currentA.toFixed(2)} A`}</strong></div>
 
-          <div className="phasor-row"><span>{t.angle} φ (L1):</span><strong>{fmtAngleTag(computed[0].phiDeg, phases[0].powerW, phases[0].currentA)}</strong></div>
-          <div className="phasor-row"><span>{t.angle} φ (L2):</span><strong>{fmtAngleTag(computed[1].phiDeg, phases[1].powerW, phases[1].currentA)}</strong></div>
-          <div className="phasor-row"><span>{t.angle} φ (L3):</span><strong>{fmtAngleTag(computed[2].phiDeg, phases[2].powerW, phases[2].currentA)}</strong></div>
+          <div className="phasor-row"><span>{t.angle} φ (L1):</span><strong>{inactive ? '—' : fmtAngleTag(computed[0].phiDeg, phases[0].powerW, phases[0].currentA)}</strong></div>
+          <div className="phasor-row"><span>{t.angle} φ (L2):</span><strong>{inactive ? '—' : fmtAngleTag(computed[1].phiDeg, phases[1].powerW, phases[1].currentA)}</strong></div>
+          <div className="phasor-row"><span>{t.angle} φ (L3):</span><strong>{inactive ? '—' : fmtAngleTag(computed[2].phiDeg, phases[2].powerW, phases[2].currentA)}</strong></div>
         </div>
       </div>
     </div>

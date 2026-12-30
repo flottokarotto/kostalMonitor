@@ -73,6 +73,7 @@ export function PhasorTab({ live }: PhasorTabProps) {
             powerFactor={inv.ac_pf}
             frequencyHz={ksemActive ? k.freq_hz : (inv.ac_freq_hz ?? 0)}
             showGridMetrics={!ksemActive}
+            inactive={inv.op_state === 1}
             phases={[
               { label: '1', voltageV: ksemActive ? k.l1.voltage_v : (inv.ac_voltage_l1_v ?? 0), currentA: inv.ac_current_l1_a },
               { label: '2', voltageV: ksemActive ? k.l2.voltage_v : (inv.ac_voltage_l2_v ?? 0), currentA: inv.ac_current_l2_a },
