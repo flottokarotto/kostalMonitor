@@ -16,6 +16,13 @@ export function SystemTab({ live, status, rangeWindow }: SystemTabProps) {
   const invStats = status?.pollers.inverter ?? live.stats.inverter;
   const ksemStats = status?.pollers.ksem ?? live.stats.ksem;
   const db = status?.database;
+  const fmtPt1 = (tauMs: number | undefined) => {
+    if (tauMs === undefined) return '—';
+    if (tauMs === 0) return t.filterOff;
+    const tauS = tauMs / 1000;
+    const fcHz = 1 / (2 * Math.PI * tauS);
+    return `τ = ${tauS.toFixed(1)} s · fc = ${fcHz.toFixed(3)} Hz`;
+  };
 
   return (
     <div className="panel-grid">
@@ -37,7 +44,8 @@ export function SystemTab({ live, status, rangeWindow }: SystemTabProps) {
           <div className="kv-item"><div className="kv-label">{t.sunspecModels}</div><div className="kv-val">{invMeta.models || '—'}</div></div>
           <div className="kv-item"><div className="kv-label">{t.pollRateRtt}</div><div className="kv-val">{invStats.effective_hz.toFixed(2)} Hz · {invStats.last_rtt_ms.toFixed(1)} ms</div></div>
           <div className="kv-item"><div className="kv-label">{t.pollsErrors}</div><div className="kv-val">{invStats.total_polls} / {invStats.error_count}</div></div>
-          <div className="kv-item"><div className="kv-label">{t.targetInterval}</div><div className="kv-val">{status ? `${status.config.inverter_interval_ms} ms` : '—'}</div></div>
+          <div className="kv-item"><div className="kv-label">{t.pollDbInterval}</div><div className="kv-val">{status ? `${status.config.inverter_interval_ms} ms → ${status.config.inverter_db_interval_ms} ms` : '—'}</div></div>
+          <div className="kv-item"><div className="kv-label">{t.pt1Filter}</div><div className="kv-val">{fmtPt1(status?.config.inverter_filter_tau_ms)}</div></div>
         </div>
         {invStats.last_error && (
           <div className="error-banner" style={{ marginTop: '0.75rem', marginBottom: 0 }}>
@@ -64,7 +72,8 @@ export function SystemTab({ live, status, rangeWindow }: SystemTabProps) {
           <div className="kv-item"><div className="kv-label">{t.sunspecModels}</div><div className="kv-val">{ksemMeta.models || '—'}</div></div>
           <div className="kv-item"><div className="kv-label">{t.pollRateRtt}</div><div className="kv-val">{ksemStats.effective_hz.toFixed(2)} Hz · {ksemStats.last_rtt_ms.toFixed(1)} ms</div></div>
           <div className="kv-item"><div className="kv-label">{t.pollsErrors}</div><div className="kv-val">{ksemStats.total_polls} / {ksemStats.error_count}</div></div>
-          <div className="kv-item"><div className="kv-label">{t.targetInterval}</div><div className="kv-val">{status ? `${status.config.ksem_interval_ms} ms` : '—'}</div></div>
+          <div className="kv-item"><div className="kv-label">{t.pollDbInterval}</div><div className="kv-val">{status ? `${status.config.ksem_interval_ms} ms → ${status.config.ksem_db_interval_ms} ms` : '—'}</div></div>
+          <div className="kv-item"><div className="kv-label">{t.pt1Filter}</div><div className="kv-val">{fmtPt1(status?.config.ksem_filter_tau_ms)}</div></div>
         </div>
         {ksemStats.last_error && (
           <div className="error-banner" style={{ marginTop: '0.75rem', marginBottom: 0 }}>

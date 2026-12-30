@@ -146,7 +146,9 @@ export interface Translations {
   sunspecModels: string;
   pollRateRtt: string;
   pollsErrors: string;
-  targetInterval: string;
+  pollDbInterval: string;
+  pt1Filter: string;
+  filterOff: string;
   sqliteDbTitle: string;
   uptime: string;
   dbFile: string;
@@ -302,7 +304,9 @@ const DE: Translations = {
   sunspecModels: 'SunSpec Modelle',
   pollRateRtt: 'Abrufrate / RTT',
   pollsErrors: 'Polls / Fehler',
-  targetInterval: 'Soll-Intervall',
+  pollDbInterval: 'Poll → DB-Intervall',
+  pt1Filter: 'PT1 Anti-Aliasing-Filter',
+  filterOff: 'Aus',
   sqliteDbTitle: 'SQLite Datenbank (WAL-Modus)',
   uptime: 'Laufzeit',
   dbFile: 'Datenbankdatei',
@@ -458,7 +462,9 @@ const EN: Translations = {
   sunspecModels: 'SunSpec Models',
   pollRateRtt: 'Poll Rate / RTT',
   pollsErrors: 'Polls / Errors',
-  targetInterval: 'Target Interval',
+  pollDbInterval: 'Poll → DB Interval',
+  pt1Filter: 'PT1 Anti-Aliasing Filter',
+  filterOff: 'Off',
   sqliteDbTitle: 'SQLite Database (WAL mode)',
   uptime: 'Uptime',
   dbFile: 'Database File',

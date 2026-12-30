@@ -206,7 +206,11 @@ export interface SystemStatusResponse {
   simulate: boolean;
   config: {
     inverter_interval_ms: number;
+    inverter_db_interval_ms: number;
+    inverter_filter_tau_ms: number;
     ksem_interval_ms: number;
+    ksem_db_interval_ms: number;
+    ksem_filter_tau_ms: number;
     db_path: string;
     retention_days: number;
     max_samples: number;
