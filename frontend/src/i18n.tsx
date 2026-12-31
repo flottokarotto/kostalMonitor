@@ -200,6 +200,8 @@ export interface Translations {
   eventsStateActive: string;
   eventsStateCleared: string;
   eventsStateInterrupted: string;
+  eventsActiveShort: string;
+  eventsClearedShort: string;
   eventsRawNote: string;
   evTypeOverVoltage: string;
   evTypeUnderVoltage: string;
@@ -443,6 +445,8 @@ const DE: Translations = {
   eventsStateActive: 'Aktiv',
   eventsStateCleared: 'Beendet',
   eventsStateInterrupted: 'Unterbrochen',
+  eventsActiveShort: 'aktiv',
+  eventsClearedShort: 'beendet',
   eventsRawNote: 'Ungefilterte Rohwerte vor PT1 & Dezimierung',
   evTypeOverVoltage: 'Überspannung',
   evTypeUnderVoltage: 'Unterspannung',
@@ -685,6 +689,8 @@ const EN: Translations = {
   eventsStateActive: 'Active',
   eventsStateCleared: 'Cleared',
   eventsStateInterrupted: 'Interrupted',
+  eventsActiveShort: 'active',
+  eventsClearedShort: 'cleared',
   eventsRawNote: 'Unfiltered raw samples before PT1 & decimation',
   evTypeOverVoltage: 'Over-voltage',
   evTypeUnderVoltage: 'Under-voltage',

@@ -106,6 +106,14 @@ export function EventsTab({ events, status, rangeWindow }: EventsTabProps) {
   const exportFrom = Math.min(rangeWindow.from, events?.from_ms ?? rangeWindow.from);
   const exportTo = Math.max(rangeWindow.to, events?.to_ms ?? rangeWindow.to);
 
+  const allEvents = events?.events ?? [];
+  const totalWarnings = events?.summary.warning ?? 0;
+  const totalCritical = events?.summary.critical ?? 0;
+  const activeWarnings = allEvents.filter((ev) => ev.active && ev.severity !== 'critical').length;
+  const activeCritical = allEvents.filter((ev) => ev.active && ev.severity === 'critical').length;
+  const clearedWarnings = Math.max(0, totalWarnings - activeWarnings);
+  const clearedCritical = Math.max(0, totalCritical - activeCritical);
+
   return (
     <>
       <div className="kpi-grid">
@@ -129,22 +137,30 @@ export function EventsTab({ events, status, rangeWindow }: EventsTabProps) {
           </div>
         </div>
 
-        <div className="kpi-card" style={{ ['--accent' as string]: '#f59e0b' }}>
+        <div className="kpi-card" style={{ ['--accent' as string]: activeWarnings > 0 ? '#f59e0b' : '#64748b' }}>
           <div className="kpi-head">
             <span>{t.eventsWarning}</span>
-            <AlertTriangle size={15} color="#f59e0b" />
+            <AlertTriangle size={15} color={activeWarnings > 0 ? '#f59e0b' : '#64748b'} />
           </div>
-          <div className="kpi-value">{events?.summary.warning ?? 0}</div>
-          <div className="kpi-sub">EN 50160 / VDE-AR-N 4105</div>
+          <div className="kpi-value">{totalWarnings}</div>
+          <div className="kpi-sub">
+            {totalWarnings > 0
+              ? `${activeWarnings} ${t.eventsActiveShort} · ${clearedWarnings} ${t.eventsClearedShort}`
+              : 'EN 50160 / VDE-AR-N 4105'}
+          </div>
         </div>
 
-        <div className="kpi-card" style={{ ['--accent' as string]: '#f43f5e' }}>
+        <div className="kpi-card" style={{ ['--accent' as string]: activeCritical > 0 ? '#f43f5e' : '#64748b' }}>
           <div className="kpi-head">
             <span>{t.eventsCritical}</span>
-            <AlertOctagon size={15} color="#f43f5e" />
+            <AlertOctagon size={15} color={activeCritical > 0 ? '#f43f5e' : '#64748b'} />
           </div>
-          <div className="kpi-value">{events?.summary.critical ?? 0}</div>
-          <div className="kpi-sub">Fault / Offline / Limit++</div>
+          <div className="kpi-value">{totalCritical}</div>
+          <div className="kpi-sub">
+            {totalCritical > 0
+              ? `${activeCritical} ${t.eventsActiveShort} · ${clearedCritical} ${t.eventsClearedShort}`
+              : 'Fault / Offline / Limit++'}
+          </div>
         </div>
       </div>
 
@@ -318,7 +334,13 @@ export function EventsTab({ events, status, rangeWindow }: EventsTabProps) {
                       <td>{eventTypeLabel(ev.event_type, t)}</td>
                       <td className="mono">{ev.source.toUpperCase()} / {ev.channel}</td>
                       <td>
-                        <span className={`badge ${ev.severity === 'critical' ? 'err' : 'warn'}`}>
+                        <span
+                          className={`badge ${
+                            ev.severity === 'critical'
+                              ? ev.active ? 'err' : 'err-muted'
+                              : ev.active ? 'warn' : 'warn-muted'
+                          }`}
+                        >
                           {ev.severity === 'critical' ? t.eventsCritical : t.eventsWarning}
                         </span>
                       </td>
