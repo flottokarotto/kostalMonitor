@@ -28,6 +28,9 @@ import {
 import { fmtTimeAxis, fmtTimestampFull } from '../format';
 import { useI18n, type Translations } from '../i18n';
 
+// Disabled in production for safety; flip to true if demo waveform testing is needed again.
+const SHOW_DEMO_BUTTON = false;
+
 interface EventsTabProps {
   events: EventsResponse | null;
   status: SystemStatusResponse | null;
@@ -223,14 +226,16 @@ export function EventsTab({ events, status, rangeWindow, onRefresh }: EventsTabP
               {t.eventsThresholdsTitle}
             </h2>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
-              <button
-                type="button"
-                className="btn"
-                onClick={handleTriggerDemo}
-                disabled={demoBusy}
-              >
-                <Radio size={14} /> {demoBusy ? t.eventsDemoRecording : t.eventsDemoBtn}
-              </button>
+              {SHOW_DEMO_BUTTON && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={handleTriggerDemo}
+                  disabled={demoBusy}
+                >
+                  <Radio size={14} /> {demoBusy ? t.eventsDemoRecording : t.eventsDemoBtn}
+                </button>
+              )}
               <a
                 className="btn"
                 href={api.exportCsvUrl('events', exportFrom, exportTo)}

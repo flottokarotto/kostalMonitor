@@ -283,6 +283,10 @@ package body Monitor.Web_Server is
          end;
 
       elsif URI = "/api/events/demo" and then Method = "POST" then
+         --  Disabled outside --simulate mode for safety; keep implementation for future testing.
+         if not Curr_Cfg.Simulate then
+            return Error_JSON ("Demo event endpoint is disabled", AWS.Messages.S403);
+         end if;
          declare
             Snap : constant Monitor.Types.Live_Snapshot :=
               Monitor.State.Live_State.Get_Snapshot;
