@@ -20,6 +20,7 @@ with Interfaces; use Interfaces;
 with Monitor.Database;
 with Monitor.Events;
 with Monitor.JSON;
+with Monitor.Metrics;
 with Monitor.State;
 with Monitor.Time;
 with Monitor.Types;
@@ -46,6 +47,44 @@ package body Monitor.Web_Server is
          Val := Counter;
       end Next;
    end Export_Seq;
+
+   Metrics_DB_TTL_Ms : constant Integer_64 := 10_000;
+
+   protected Metrics_DB_Cache is
+      procedure Get
+        (Stats : out Monitor.Types.DB_Stats;
+         Fresh : out Boolean;
+         Now_M : Integer_64);
+      procedure Put
+        (Stats : Monitor.Types.DB_Stats;
+         Now_M : Integer_64);
+   private
+      Valid   : Boolean := False;
+      Last_M  : Integer_64 := 0;
+      Cached  : Monitor.Types.DB_Stats;
+   end Metrics_DB_Cache;
+
+   protected body Metrics_DB_Cache is
+      procedure Get
+        (Stats : out Monitor.Types.DB_Stats;
+         Fresh : out Boolean;
+         Now_M : Integer_64)
+      is
+      begin
+         Stats := Cached;
+         Fresh := Valid and then (Now_M - Last_M) < Metrics_DB_TTL_Ms;
+      end Get;
+
+      procedure Put
+        (Stats : Monitor.Types.DB_Stats;
+         Now_M : Integer_64)
+      is
+      begin
+         Cached := Stats;
+         Last_M := Now_M;
+         Valid  := True;
+      end Put;
+   end Metrics_DB_Cache;
 
    function Is_Safe_Path (URI : String) return Boolean is
    begin
@@ -193,7 +232,32 @@ package body Monitor.Web_Server is
          end;
       end if;
 
-      if URI = "/api/live" then
+      if URI = "/metrics" then
+         declare
+            Snap  : constant Monitor.Types.Live_Snapshot :=
+              Monitor.State.Live_State.Get_Snapshot;
+            Now_M : constant Integer_64 := Monitor.Time.Monotonic_Ms;
+            DB_S  : Monitor.Types.DB_Stats;
+            Fresh : Boolean;
+         begin
+            Metrics_DB_Cache.Get (DB_S, Fresh, Now_M);
+            if not Fresh then
+               DB_S := Monitor.Database.Get_DB_Stats (DB_Path);
+               Metrics_DB_Cache.Put (DB_S, Now_M);
+            end if;
+            declare
+               R : AWS.Response.Data := AWS.Response.Build
+                 (Content_Type    => "text/plain; version=0.0.4; charset=utf-8",
+                  UString_Message => Monitor.Metrics.Render_Prometheus (Snap, DB_S),
+                  Status_Code     => AWS.Messages.S200,
+                  Cache_Control   => AWS.Messages.No_Store);
+            begin
+               Add_CORS (R);
+               return R;
+            end;
+         end;
+
+      elsif URI = "/api/live" then
          return JSON_Response
            (Monitor.JSON.Live_Snapshot_JSON (Monitor.State.Live_State.Get_Snapshot));
 

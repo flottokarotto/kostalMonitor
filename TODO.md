@@ -17,9 +17,9 @@ Planned and potential enhancements for **KostalMonitor**.
 
 ## 3. Prometheus `/metrics` Endpoint & Integrations
 
-- [ ] Expose `GET /metrics` in Prometheus text exposition format (live powers, voltages, currents, frequency, PF, energy counters, battery SOC/SOH, poll latency, error counters, active events)
-- [ ] Verify drop-in scraping with Prometheus, VictoriaMetrics, and Grafana
-- [ ] Optional Home Assistant / `evcc` integration helpers (e.g. MQTT bridge or REST docs)
+- [x] Expose `GET /metrics` in Prometheus text exposition format (live powers, voltages, currents, frequency, PF, energy counters, battery SOC/SOH, poll latency, error counters, active events)
+- [x] Verify drop-in scraping with Prometheus, VictoriaMetrics, and Grafana
+- [x] Optional Home Assistant / `evcc` integration helpers (e.g. MQTT bridge or REST docs)
 
 ## 4. Power Quality & Grid Diagnostics (EN 50160)
 

@@ -99,6 +99,7 @@ The React dashboard connects to `ws://<host>:<port>/ws` for server-pushed update
 
 | Endpoint | Description |
 |---|---|
+| `GET /metrics` | Prometheus text exposition format (`0.0.4`) with live powers, voltages, currents, frequency, PF, energy counters, battery SOC, MPPT strings, poller health/RTT, active events, and cached SQLite stats |
 | `GET /api/live` | Latest telemetry snapshot (inverter, MPPT, battery, KSEM incl. per-phase `va`/`var`, derived balance, poller stats) |
 | `GET /api/history?from=<ms>&to=<ms>&buckets=<n>` | Time series (raw millisecond resolution for short windows, automatic SQL bucketing with min/max for longer windows) |
 | `GET /api/mppt/history?from=<ms>&to=<ms>&buckets=<n>` | Per-string MPPT time series (V, A, W) |
@@ -109,6 +110,10 @@ The React dashboard connects to `ws://<host>:<port>/ws` for server-pushed update
 | `GET /api/events/trace?id=<n>` | Event metadata plus captured raw pre-/during-/post-trigger waveform trace |
 | `GET /api/status` | Device metadata, poller statistics, config summary (incl. `max_samples`, `max_events`, DB intervals, PT1 `tau`, and `event_thresholds`), and SQLite row counts / file size |
 | `GET /api/export.csv?table=inverter\|ksem\|mppt\|events\|hourly\|daily&from=<ms>&to=<ms>` | CSV export for the selected time window |
+
+## Integrations (Prometheus, Grafana, Home Assistant, evcc)
+
+Ready-to-use configurations for **Prometheus** (`GET /metrics`), **VictoriaMetrics**, **Grafana**, **Home Assistant** (`rest:` sensors incl. Energy Dashboard counters), and **`evcc`** (custom HTTP meters sharing `/api/live`) are documented in [docs/integrations.md](docs/integrations.md).
 
 ## Signal Processing & Anti-Aliasing (PT1 Oversampling & Decimation)
 

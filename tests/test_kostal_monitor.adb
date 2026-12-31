@@ -17,6 +17,7 @@ with Monitor.Database;
 with Monitor.Events;
 with Monitor.Filter;
 with Monitor.JSON;
+with Monitor.Metrics;
 with Monitor.Modbus_Kostal;
 with Monitor.Modbus_KSEM;
 with Monitor.Simulator;
@@ -1425,6 +1426,139 @@ procedure Test_Kostal_Monitor is
               "Cyclic schedule wraps back to Scenario 1 after 210s");
    end Test_Simulator_Cyclic_Events;
 
+   procedure Test_Prometheus_Metrics is
+      Snap : Live_Snapshot;
+      DB   : DB_Stats;
+   begin
+      Put_Line ("--- Prometheus /metrics Exposition Tests ---");
+      Snap.Start_Time_Ms := 1_700_000_000_000;
+      Snap.Now_Ms        := 1_700_000_065_500;
+      Snap.Simulate      := True;
+      Snap.Active_Events := 2;
+
+      Snap.Inv_Meta :=
+        (Role         => To_Unbounded_String ("inverter"),
+         Manufacturer => To_Unbounded_String ("KOSTAL"),
+         Model        => To_Unbounded_String ("PLENTICORE ""plus"" \10"),
+         Serial       => To_Unbounded_String ("SN123"),
+         Firmware     => To_Unbounded_String ("2.7"),
+         Discovered   => True,
+         others       => <>);
+      Snap.KSEM_Meta :=
+        (Role         => To_Unbounded_String ("ksem"),
+         Manufacturer => To_Unbounded_String ("KOSTAL"),
+         Model        => To_Unbounded_String ("KSEM G2"),
+         Serial       => To_Unbounded_String ("K456"),
+         Firmware     => To_Unbounded_String ("2.6"),
+         Discovered   => True,
+         others       => <>);
+
+      Snap.Inv_Stats :=
+        (Enabled      => True,
+         Connected    => True,
+         Total_Polls  => 42,
+         Error_Count  => 1,
+         Last_RTT_Ms  => 450.0,
+         Effective_Hz => 0.98,
+         others       => <>);
+      Snap.KSEM_Stats :=
+        (Enabled      => True,
+         Connected    => True,
+         Total_Polls  => 210,
+         Error_Count  => 0,
+         Last_RTT_Ms  => 5.0,
+         Effective_Hz => 5.0,
+         others       => <>);
+
+      Snap.Inverter :=
+        (AC_Power_W       => 0.0,
+         AC_VA            => 260.0,
+         AC_VAR           => 260.0,
+         AC_PF            => 0.0,
+         AC_Energy_Wh     => 50_551_700.0,
+         DC_Power_W       => 300.0,
+         Cabinet_Temp_C   => 36.2,
+         Heatsink_Temp_C  => 32.8,
+         Op_State         => 4,
+         Has_Grid_Metrics => False,
+         Has_Storage      => True,
+         Bat_SOC_Pct      => 29.0,
+         Bat_Power_W      => 246.0,
+         Bat_Voltage_V    => 317.2,
+         Bat_Current_A    => 0.77,
+         Bat_SOH_Pct      => 0.0,
+         Bat_Cycles       => 1307,
+         Bat_Cell_V_Min   => 3.200,
+         Bat_Cell_V_Avg   => 0.0,
+         Bat_Cell_V_Max   => 3.300,
+         Bat_Status       => 3,
+         MPPT_Count       => 2,
+         MPPT_Strings     =>
+           [1 => (1, 346.1, 0.35, 123.0, 8, True),
+            2 => (2, 467.0, 0.36, 171.0, 8, True),
+            others => <>],
+         Valid            => True,
+         others           => <>);
+
+      Snap.KSEM :=
+        (Total_Power_W   => 780.0,
+         Total_Current_A => 4.25,
+         Frequency_Hz    => 49.985,
+         Total_VA        => 850.0,
+         Total_VAR       => -340.0,
+         Total_PF        => 0.918,
+         Total_Imp_Wh    => 16_210_000.0,
+         Total_Exp_Wh    => 28_780_000.0,
+         L1              => (400.0, 230.1, 2.41, 420.0, -120.0, 0.95),
+         L2              => (220.0, 229.8, 1.12, 250.0, -110.0, 0.88),
+         L3              => (160.0, 230.4, 0.72, 180.0, -110.0, 0.89),
+         Valid           => True,
+         others          => <>);
+
+      Snap.Derived := Compute_Derived (Snap.Inverter, Snap.KSEM);
+
+      DB :=
+        (Inverter_Rows => 1000,
+         KSEM_Rows     => 2500,
+         MPPT_Rows     => 3000,
+         Event_Rows    => 5,
+         Hourly_Rows   => 24,
+         Daily_Rows    => 7,
+         File_Bytes    => 524_288,
+         WAL_Bytes     => 32_768,
+         others        => <>);
+
+      declare
+         Out_S : constant String := To_String (Monitor.Metrics.Render_Prometheus (Snap, DB));
+      begin
+         Assert (Out_S'Length > 0 and then Out_S (Out_S'Last) = ASCII.LF,
+                 "Prometheus output is non-empty and newline-terminated");
+         Assert (Contains (Out_S, "# TYPE kostal_poller_polls_total counter")
+                 and then Contains (Out_S, "# TYPE kostal_pv_power_watts gauge"),
+                 "Prometheus output contains # TYPE headers");
+         Assert (Contains (Out_S, "model=""PLENTICORE \""plus\"" \\10"""),
+                 "Prometheus labels properly escape quotes and backslashes");
+         Assert (Contains (Out_S, "kostal_uptime_seconds 65.500")
+                 and then Contains (Out_S, "kostal_events_active 2")
+                 and then Contains (Out_S, "kostal_poller_rtt_seconds{device=""inverter""} 0.450000"),
+                 "Prometheus includes uptime, active events, and poller RTT");
+         Assert (Contains (Out_S, "kostal_grid_frequency_hertz 49.985")
+                 and then Contains (Out_S, "kostal_grid_import_watthours_total 16210000")
+                 and then Contains (Out_S, "kostal_battery_soc_percent 29.0")
+                 and then Contains (Out_S, "kostal_mppt_power_watts{string=""2""} 171.0")
+                 and then Contains (Out_S, "kostal_db_rows{table=""daily""} 7"),
+                 "Prometheus includes grid, energy counter, battery, MPPT, and DB metrics");
+         Assert (not Contains (Out_S, "kostal_battery_soh_percent")
+                 and then not Contains (Out_S, "stat=""avg"""),
+                 "Prometheus omits unimplemented battery SOH and cell avg");
+         Assert (not Contains (Out_S, "kostal_inverter_ac_voltage_volts")
+                 and then not Contains (Out_S, "kostal_inverter_ac_frequency_hertz"),
+                 "Prometheus omits duplicate inverter grid metrics when Has_Grid_Metrics=False");
+         Assert (not Contains (Out_S, "NaN") and then not Contains (Out_S, "Inf"),
+                 "Prometheus output contains no NaN or Inf values");
+      end;
+   end Test_Prometheus_Metrics;
+
    procedure Test_Long_Term_Rollups is
       W   : Monitor.Database.Writer_Handle;
       T1  : constant Monitor.Time.Timestamp_Ms := 1_763_208_000_000;  --  2025-11-15 12:00Z
@@ -1666,6 +1800,7 @@ begin
    Test_PT1_Filter;
    Test_Grid_Quality;
    Test_Simulator_Cyclic_Events;
+   Test_Prometheus_Metrics;
    Test_Simulator_End_To_End;
    New_Line;
    Put_Line ("All" & Passed'Image & " assertions passed.");
