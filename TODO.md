@@ -43,3 +43,18 @@ Planned and potential enhancements for **KostalMonitor**.
 
 - [ ] Switch `alire.toml` to `aws = "^27.0.0"` and drop the `gnat = "^14.0"` pin once [alire-project/alire-index#2162](https://github.com/alire-project/alire-index/pull/2162) is merged
 - [ ] Refresh `docs/screenshots/phasor.jpg` with an active daytime PV generation capture showing inverter current vectors
+
+## 8. Multi-Vendor Support (Other Inverters & Smart Meters)
+
+- [ ] **SunSpec compatibility** (Fronius, SolarEdge, KACO, Delta, FIMER/ABB, newer SMA):
+  - [ ] Make SunSpec base address configurable (currently fixed at `40000`; some devices use `50000` or `0`)
+  - [ ] Support co-located smart meters (SunSpec models `201–204` exposed on the same inverter IP/port or secondary unit ID, e.g. Fronius/SolarEdge)
+  - [ ] Add SunSpec float model decoders (`111–113`, `211–214`) alongside `int+SF` (`101–103`, `201–204`)
+  - [ ] Handle single-phase inverters (`101`) cleanly in the UI/phasor view and support configurable sign conventions & vendor quirks
+- [ ] **Pluggable Modbus driver layer** (Huawei SUN2000, SMA Modbus maps, Sungrow, GoodWe, Victron, Janitza, SDM630, Shelly Pro 3EM):
+  - [ ] Extract a generic `Inverter_Driver` / `Meter_Driver` interface (`Connect`, `Discover`, `Poll_Once`, `Disconnect`) and share the pacing, reconnect, PT1 filter, and event recorder loop
+  - [ ] Add per-vendor register-map drivers with configurable block sizes and poll rate limits
+- [ ] **Non-Modbus & multi-device topologies** (optional larger refactor):
+  - [ ] Add HTTP/JSON (`AWS.Client`) or MQTT drivers (e.g. Shelly RPC, Enphase, OpenDTU/Hoymiles, Tasmota/SML)
+  - [ ] Generalize `ksem` naming in CLI flags, config, and UI to `meter` / `grid_meter` (keeping backwards-compatible aliases)
+  - [ ] Support multiple inverters / meters per site (`device_id` in SQLite schema, aggregated derived balance, device selector in UI)
