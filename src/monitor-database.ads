@@ -10,7 +10,8 @@ with Monitor.Types; use Monitor.Types;
 
 package Monitor.Database is
 
-   type Export_Table is (Table_Inverter, Table_KSEM, Table_MPPT, Table_Events);
+   type Export_Table is
+     (Table_Inverter, Table_KSEM, Table_MPPT, Table_Events, Table_Hourly, Table_Daily);
 
    type Writer_Handle is limited private;
 
@@ -74,8 +75,9 @@ package Monitor.Database is
       To_Ms   : Monitor.Time.Timestamp_Ms) return Unbounded_String;
 
    function Query_Energy_Summary_JSON
-     (DB_Path : String;
-      Days    : Positive := 30) return Unbounded_String;
+     (DB_Path     : String;
+      Days        : Positive := 30;
+      Granularity : String   := "day") return Unbounded_String;
 
    function Query_Events_JSON
      (DB_Path         : String;
@@ -119,8 +121,16 @@ private
       Stmt_MPPT  : Ada_Sqlite_Thin.Sql_Statement := null;
       Stmt_KSEM  : Ada_Sqlite_Thin.Sql_Statement := null;
       Stmt_Dev   : Ada_Sqlite_Thin.Sql_Statement := null;
-      Stmt_Event : Ada_Sqlite_Thin.Sql_Statement := null;
-      Inv_Rows   : Interfaces.Unsigned_64 := 0;
+      Stmt_Event      : Ada_Sqlite_Thin.Sql_Statement := null;
+      Stmt_Hour_Inv   : Ada_Sqlite_Thin.Sql_Statement := null;
+      Stmt_Hour_KSEM  : Ada_Sqlite_Thin.Sql_Statement := null;
+      Stmt_Day_Inv    : Ada_Sqlite_Thin.Sql_Statement := null;
+      Stmt_Day_KSEM   : Ada_Sqlite_Thin.Sql_Statement := null;
+      Last_Inv_AC_W   : Float := 0.0;
+      Last_Inv_Ts_Ms  : Monitor.Time.Timestamp_Ms := 0;
+      Last_KSEM_W     : Float := 0.0;
+      Last_KSEM_Ts_Ms : Monitor.Time.Timestamp_Ms := 0;
+      Inv_Rows        : Interfaces.Unsigned_64 := 0;
       KSEM_Rows  : Interfaces.Unsigned_64 := 0;
       Event_Rows : Interfaces.Unsigned_64 := 0;
    end record;

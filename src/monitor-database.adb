@@ -113,12 +113,236 @@ package body Monitor.Database is
          Busy_Timeout => 5000);
    end Open_Read_Only;
 
+   function Count_Table (DB : DB_Descriptor; Table_SQL : String) return Unsigned_64 is
+      Stmt : Sql_Statement := null;
+      Cnt  : Unsigned_64 := 0;
+   begin
+      Prepare (DB, Table_SQL, Stmt);
+      if Step (Stmt) = SQLITE_ROW then
+         Cnt := Unsigned_64 (Integer_64'Max (0, Col_I64 (Stmt, 0)));
+      end if;
+      Finalize (Stmt);
+      return Cnt;
+   exception
+      when others =>
+         Finalize (Stmt);
+         raise;
+   end Count_Table;
+
+   function Merge_Min_Expr (Old_C, New_C : String) return String is
+     ("CASE WHEN " & Old_C & " IS NULL THEN " & New_C &
+      " WHEN " & New_C & " IS NULL THEN " & Old_C &
+      " ELSE MIN(" & Old_C & "," & New_C & ") END");
+
+   function Merge_Max_Expr (Old_C, New_C : String) return String is
+     ("CASE WHEN " & Old_C & " IS NULL THEN " & New_C &
+      " WHEN " & New_C & " IS NULL THEN " & Old_C &
+      " ELSE MAX(" & Old_C & "," & New_C & ") END");
+
+   function Make_Inv_Rollup_SQL
+     (Table_Name   : String;
+      Key_Col      : String;
+      Ts_Col       : String;
+      Strftime_Fmt : String) return String
+   is
+      T : constant String := Table_Name;
+      Inv_Min_M : constant String :=
+        Merge_Min_Expr (T & ".inv_energy_min_wh", "excluded.inv_energy_min_wh");
+      Inv_Max_M : constant String :=
+        Merge_Max_Expr (T & ".inv_energy_max_wh", "excluded.inv_energy_max_wh");
+   begin
+      return
+        "INSERT INTO " & T & " (" &
+        Key_Col & "," & Ts_Col & ",yield_wh,inv_energy_min_wh,inv_energy_max_wh," &
+        "peak_pv_w,peak_load_w,voltage_min_v,voltage_max_v,freq_min_hz,freq_max_hz,inv_samples" &
+        ") VALUES (" &
+        "strftime('" & Strftime_Fmt & "', ?1 / 1000, 'unixepoch', 'localtime')," &
+        "?1,0.0,?2,?2,?3,?4,?5,?6,?7,?7,1" &
+        ") ON CONFLICT(" & Key_Col & ") DO UPDATE SET " &
+        Ts_Col & " = MIN(" & T & "." & Ts_Col & ", excluded." & Ts_Col & ")," &
+        "inv_energy_min_wh = " & Inv_Min_M & "," &
+        "inv_energy_max_wh = " & Inv_Max_M & "," &
+        "yield_wh = MAX(0.0, COALESCE((" & Inv_Max_M & ") - (" & Inv_Min_M & "), 0.0))," &
+        "peak_pv_w = " & Merge_Max_Expr (T & ".peak_pv_w", "excluded.peak_pv_w") & "," &
+        "peak_load_w = " & Merge_Max_Expr (T & ".peak_load_w", "excluded.peak_load_w") & "," &
+        "voltage_min_v = " & Merge_Min_Expr (T & ".voltage_min_v", "excluded.voltage_min_v") & "," &
+        "voltage_max_v = " & Merge_Max_Expr (T & ".voltage_max_v", "excluded.voltage_max_v") & "," &
+        "freq_min_hz = " & Merge_Min_Expr (T & ".freq_min_hz", "excluded.freq_min_hz") & "," &
+        "freq_max_hz = " & Merge_Max_Expr (T & ".freq_max_hz", "excluded.freq_max_hz") & "," &
+        "inv_samples = " & T & ".inv_samples + 1;";
+   end Make_Inv_Rollup_SQL;
+
+   function Make_KSEM_Rollup_SQL
+     (Table_Name   : String;
+      Key_Col      : String;
+      Ts_Col       : String;
+      Strftime_Fmt : String) return String
+   is
+      T : constant String := Table_Name;
+      Imp_Min_M : constant String :=
+        Merge_Min_Expr (T & ".imp_energy_min_wh", "excluded.imp_energy_min_wh");
+      Imp_Max_M : constant String :=
+        Merge_Max_Expr (T & ".imp_energy_max_wh", "excluded.imp_energy_max_wh");
+      Exp_Min_M : constant String :=
+        Merge_Min_Expr (T & ".exp_energy_min_wh", "excluded.exp_energy_min_wh");
+      Exp_Max_M : constant String :=
+        Merge_Max_Expr (T & ".exp_energy_max_wh", "excluded.exp_energy_max_wh");
+   begin
+      return
+        "INSERT INTO " & T & " (" &
+        Key_Col & "," & Ts_Col & ",import_wh,export_wh," &
+        "imp_energy_min_wh,imp_energy_max_wh,exp_energy_min_wh,exp_energy_max_wh," &
+        "peak_import_w,peak_export_w,peak_load_w," &
+        "voltage_min_v,voltage_max_v,freq_min_hz,freq_max_hz,ksem_samples" &
+        ") VALUES (" &
+        "strftime('" & Strftime_Fmt & "', ?1 / 1000, 'unixepoch', 'localtime')," &
+        "?1,0.0,0.0,?2,?2,?3,?3,?4,?5,?6,?7,?8,?9,?9,1" &
+        ") ON CONFLICT(" & Key_Col & ") DO UPDATE SET " &
+        Ts_Col & " = MIN(" & T & "." & Ts_Col & ", excluded." & Ts_Col & ")," &
+        "imp_energy_min_wh = " & Imp_Min_M & "," &
+        "imp_energy_max_wh = " & Imp_Max_M & "," &
+        "import_wh = MAX(0.0, COALESCE((" & Imp_Max_M & ") - (" & Imp_Min_M & "), 0.0))," &
+        "exp_energy_min_wh = " & Exp_Min_M & "," &
+        "exp_energy_max_wh = " & Exp_Max_M & "," &
+        "export_wh = MAX(0.0, COALESCE((" & Exp_Max_M & ") - (" & Exp_Min_M & "), 0.0))," &
+        "peak_import_w = " & Merge_Max_Expr (T & ".peak_import_w", "excluded.peak_import_w") & "," &
+        "peak_export_w = " & Merge_Max_Expr (T & ".peak_export_w", "excluded.peak_export_w") & "," &
+        "peak_load_w = " & Merge_Max_Expr (T & ".peak_load_w", "excluded.peak_load_w") & "," &
+        "voltage_min_v = " & Merge_Min_Expr (T & ".voltage_min_v", "excluded.voltage_min_v") & "," &
+        "voltage_max_v = " & Merge_Max_Expr (T & ".voltage_max_v", "excluded.voltage_max_v") & "," &
+        "freq_min_hz = " & Merge_Min_Expr (T & ".freq_min_hz", "excluded.freq_min_hz") & "," &
+        "freq_max_hz = " & Merge_Max_Expr (T & ".freq_max_hz", "excluded.freq_max_hz") & "," &
+        "ksem_samples = " & T & ".ksem_samples + 1;";
+   end Make_KSEM_Rollup_SQL;
+
+   procedure Phase_Voltage_Bounds
+     (V1, V2, V3 : Float;
+      Has_Min    : out Boolean;
+      V_Min      : out Float;
+      Has_Max    : out Boolean;
+      V_Max      : out Float)
+   is
+      Vs : constant array (1 .. 3) of Float := [V1, V2, V3];
+   begin
+      Has_Min := False;
+      Has_Max := False;
+      V_Min   := 0.0;
+      V_Max   := 0.0;
+      for V of Vs loop
+         if V'Valid and then V > 50.0 and then V <= 1000.0 then
+            if not Has_Min or else V < V_Min then
+               V_Min   := V;
+               Has_Min := True;
+            end if;
+            if not Has_Max or else V > V_Max then
+               V_Max   := V;
+               Has_Max := True;
+            end if;
+         end if;
+      end loop;
+   end Phase_Voltage_Bounds;
+
+   procedure Upsert_Inv_Rollup
+     (Stmt    : Sql_Statement;
+      S       : Inverter_Sample;
+      Has_Ld  : Boolean;
+      Load_W  : Float;
+      Has_VLo : Boolean;
+      V_Lo    : Float;
+      Has_VHi : Boolean;
+      V_Hi    : Float)
+   is
+      Dummy : Integer;
+      pragma Unreferenced (Dummy);
+   begin
+      Reset (Stmt);
+      Clear_Bindings (Stmt);
+      Bind (Stmt, 1, S.Ts_Ms);
+      if S.AC_Energy_Wh'Valid and then S.AC_Energy_Wh > 0.0 then
+         Bind_Opt_Float (Stmt, 2, S.AC_Energy_Wh);
+      else
+         Bind_Null (Stmt, 2);
+      end if;
+      Bind_Opt_Float (Stmt, 3, Float'Max (0.0, (if S.DC_Power_W'Valid then S.DC_Power_W else 0.0)));
+      if Has_Ld then
+         Bind_Opt_Float (Stmt, 4, Load_W);
+      else
+         Bind_Null (Stmt, 4);
+      end if;
+      if Has_VLo then
+         Bind_Opt_Float (Stmt, 5, V_Lo);
+      else
+         Bind_Null (Stmt, 5);
+      end if;
+      if Has_VHi then
+         Bind_Opt_Float (Stmt, 6, V_Hi);
+      else
+         Bind_Null (Stmt, 6);
+      end if;
+      if S.Has_Grid_Metrics and then S.AC_Frequency_Hz'Valid and then S.AC_Frequency_Hz > 1.0 then
+         Bind_Opt_Float (Stmt, 7, S.AC_Frequency_Hz);
+      else
+         Bind_Null (Stmt, 7);
+      end if;
+      Dummy := Step (Stmt);
+      Reset (Stmt);
+   end Upsert_Inv_Rollup;
+
+   procedure Upsert_KSEM_Rollup
+     (Stmt    : Sql_Statement;
+      K       : KSEM_Sample;
+      Load_W  : Float;
+      Has_VLo : Boolean;
+      V_Lo    : Float;
+      Has_VHi : Boolean;
+      V_Hi    : Float)
+   is
+      Dummy : Integer;
+      P_W   : constant Float := (if K.Total_Power_W'Valid then K.Total_Power_W else 0.0);
+      pragma Unreferenced (Dummy);
+   begin
+      Reset (Stmt);
+      Clear_Bindings (Stmt);
+      Bind (Stmt, 1, K.Ts_Ms);
+      if K.Total_Imp_Wh'Valid and then K.Total_Imp_Wh > 0.0 then
+         Bind_Opt_Float (Stmt, 2, K.Total_Imp_Wh);
+      else
+         Bind_Null (Stmt, 2);
+      end if;
+      if K.Total_Exp_Wh'Valid and then K.Total_Exp_Wh > 0.0 then
+         Bind_Opt_Float (Stmt, 3, K.Total_Exp_Wh);
+      else
+         Bind_Null (Stmt, 3);
+      end if;
+      Bind_Opt_Float (Stmt, 4, Float'Max (0.0, P_W));
+      Bind_Opt_Float (Stmt, 5, Float'Max (0.0, -P_W));
+      Bind_Opt_Float (Stmt, 6, Load_W);
+      if Has_VLo then
+         Bind_Opt_Float (Stmt, 7, V_Lo);
+      else
+         Bind_Null (Stmt, 7);
+      end if;
+      if Has_VHi then
+         Bind_Opt_Float (Stmt, 8, V_Hi);
+      else
+         Bind_Null (Stmt, 8);
+      end if;
+      if K.Frequency_Hz'Valid and then K.Frequency_Hz > 1.0 then
+         Bind_Opt_Float (Stmt, 9, K.Frequency_Hz);
+      else
+         Bind_Null (Stmt, 9);
+      end if;
+      Dummy := Step (Stmt);
+      Reset (Stmt);
+   end Upsert_KSEM_Rollup;
+
    -----------------------
    -- Initialize_Schema --
    -----------------------
 
    procedure Initialize_Schema (DB_Path : String) is
-      DB  : DB_Descriptor := null;
+      DB       : DB_Descriptor := null;
+      Prev_Ver : Unbounded_String;
 
       Inv_Cols_DDL : constant String :=
         "  id INTEGER PRIMARY KEY," &
@@ -222,7 +446,9 @@ package body Monitor.Database is
         "  updated_ms INTEGER" &
         ");");
 
-      if Get_Schema_User_Version (DB) = "1" then
+      Prev_Ver := To_Unbounded_String (Get_Schema_User_Version (DB));
+
+      if To_String (Prev_Ver) = "1" then
          Exec (DB, "BEGIN IMMEDIATE;");
          begin
             Exec (DB, "CREATE TABLE inverter_samples_v2 (" & Inv_Cols_DDL & ");");
@@ -320,7 +546,180 @@ package body Monitor.Database is
             Finalize (Stmt);
             raise;
       end;
-      Exec (DB, "PRAGMA user_version = 3;");
+      --  Schema v4: Permanent hourly & daily rollup summary tables (never evicted)
+      declare
+         Summary_Cols_Tail : constant String :=
+           "  yield_wh REAL NOT NULL DEFAULT 0," &
+           "  import_wh REAL NOT NULL DEFAULT 0," &
+           "  export_wh REAL NOT NULL DEFAULT 0," &
+           "  inv_energy_min_wh REAL," &
+           "  inv_energy_max_wh REAL," &
+           "  imp_energy_min_wh REAL," &
+           "  imp_energy_max_wh REAL," &
+           "  exp_energy_min_wh REAL," &
+           "  exp_energy_max_wh REAL," &
+           "  peak_pv_w REAL," &
+           "  peak_load_w REAL," &
+           "  peak_import_w REAL," &
+           "  peak_export_w REAL," &
+           "  voltage_min_v REAL," &
+           "  voltage_max_v REAL," &
+           "  freq_min_hz REAL," &
+           "  freq_max_hz REAL," &
+           "  inv_samples INTEGER NOT NULL DEFAULT 0," &
+           "  ksem_samples INTEGER NOT NULL DEFAULT 0";
+      begin
+         Exec (DB,
+           "CREATE TABLE IF NOT EXISTS hourly_summary (" &
+           "  hour_key TEXT PRIMARY KEY," &
+           "  hour_ts_ms INTEGER NOT NULL," &
+           Summary_Cols_Tail &
+           ") WITHOUT ROWID;");
+         Exec (DB, "CREATE INDEX IF NOT EXISTS idx_hourly_ts ON hourly_summary (hour_ts_ms);");
+
+         Exec (DB,
+           "CREATE TABLE IF NOT EXISTS daily_summary (" &
+           "  day_key TEXT PRIMARY KEY," &
+           "  day_ts_ms INTEGER NOT NULL," &
+           Summary_Cols_Tail &
+           ") WITHOUT ROWID;");
+         Exec (DB, "CREATE INDEX IF NOT EXISTS idx_daily_ts ON daily_summary (day_ts_ms);");
+      end;
+
+      if To_String (Prev_Ver) /= "4"
+        and then Count_Table (DB, "SELECT COUNT(*) FROM daily_summary;") = 0
+        and then (Count_Table (DB, "SELECT COUNT(*) FROM inverter_samples;") > 0
+                  or else Count_Table (DB, "SELECT COUNT(*) FROM ksem_samples;") > 0)
+      then
+         Exec (DB, "BEGIN IMMEDIATE;");
+         begin
+            Exec (DB,
+              "INSERT OR REPLACE INTO hourly_summary (" &
+              "hour_key,hour_ts_ms,yield_wh,inv_energy_min_wh,inv_energy_max_wh," &
+              "peak_pv_w,voltage_min_v,voltage_max_v,freq_min_hz,freq_max_hz,inv_samples) " &
+              "SELECT " &
+              "strftime('%Y-%m-%d %H', ts_ms / 1000, 'unixepoch', 'localtime') AS hk," &
+              "MIN(ts_ms)," &
+              "MAX(0.0, COALESCE(MAX(CASE WHEN ac_energy_wh > 0 THEN ac_energy_wh END) - " &
+              "MIN(CASE WHEN ac_energy_wh > 0 THEN ac_energy_wh END), 0.0))," &
+              "MIN(CASE WHEN ac_energy_wh > 0 THEN ac_energy_wh END)," &
+              "MAX(CASE WHEN ac_energy_wh > 0 THEN ac_energy_wh END)," &
+              "MAX(CASE WHEN dc_power_w >= 0 THEN dc_power_w ELSE 0.0 END)," &
+              "MIN(NULLIF(MIN(" &
+              "  COALESCE(CASE WHEN ac_voltage_l1 > 50 THEN ac_voltage_l1 END, 999999.0)," &
+              "  COALESCE(CASE WHEN ac_voltage_l2 > 50 THEN ac_voltage_l2 END, 999999.0)," &
+              "  COALESCE(CASE WHEN ac_voltage_l3 > 50 THEN ac_voltage_l3 END, 999999.0)" &
+              "), 999999.0))," &
+              "MAX(NULLIF(MAX(" &
+              "  COALESCE(CASE WHEN ac_voltage_l1 > 50 THEN ac_voltage_l1 END, 0.0)," &
+              "  COALESCE(CASE WHEN ac_voltage_l2 > 50 THEN ac_voltage_l2 END, 0.0)," &
+              "  COALESCE(CASE WHEN ac_voltage_l3 > 50 THEN ac_voltage_l3 END, 0.0)" &
+              "), 0.0))," &
+              "MIN(CASE WHEN ac_freq_hz > 1 THEN ac_freq_hz END)," &
+              "MAX(CASE WHEN ac_freq_hz > 1 THEN ac_freq_hz END)," &
+              "COUNT(*) " &
+              "FROM inverter_samples GROUP BY hk;");
+
+            Exec (DB,
+              "INSERT INTO hourly_summary (" &
+              "hour_key,hour_ts_ms,import_wh,export_wh," &
+              "imp_energy_min_wh,imp_energy_max_wh,exp_energy_min_wh,exp_energy_max_wh," &
+              "peak_import_w,peak_export_w,peak_load_w," &
+              "voltage_min_v,voltage_max_v,freq_min_hz,freq_max_hz,ksem_samples) " &
+              "SELECT " &
+              "strftime('%Y-%m-%d %H', ts_ms / 1000, 'unixepoch', 'localtime') AS hk," &
+              "MIN(ts_ms)," &
+              "MAX(0.0, COALESCE(MAX(CASE WHEN total_imp_wh > 0 THEN total_imp_wh END) - " &
+              "MIN(CASE WHEN total_imp_wh > 0 THEN total_imp_wh END), 0.0))," &
+              "MAX(0.0, COALESCE(MAX(CASE WHEN total_exp_wh > 0 THEN total_exp_wh END) - " &
+              "MIN(CASE WHEN total_exp_wh > 0 THEN total_exp_wh END), 0.0))," &
+              "MIN(CASE WHEN total_imp_wh > 0 THEN total_imp_wh END)," &
+              "MAX(CASE WHEN total_imp_wh > 0 THEN total_imp_wh END)," &
+              "MIN(CASE WHEN total_exp_wh > 0 THEN total_exp_wh END)," &
+              "MAX(CASE WHEN total_exp_wh > 0 THEN total_exp_wh END)," &
+              "MAX(CASE WHEN total_power_w > 0 THEN total_power_w ELSE 0.0 END)," &
+              "MAX(CASE WHEN total_power_w < 0 THEN -total_power_w ELSE 0.0 END)," &
+              "MAX(CASE WHEN total_power_w > 0 THEN total_power_w ELSE 0.0 END)," &
+              "MIN(NULLIF(MIN(" &
+              "  COALESCE(CASE WHEN l1_voltage_v > 50 THEN l1_voltage_v END, 999999.0)," &
+              "  COALESCE(CASE WHEN l2_voltage_v > 50 THEN l2_voltage_v END, 999999.0)," &
+              "  COALESCE(CASE WHEN l3_voltage_v > 50 THEN l3_voltage_v END, 999999.0)" &
+              "), 999999.0))," &
+              "MAX(NULLIF(MAX(" &
+              "  COALESCE(CASE WHEN l1_voltage_v > 50 THEN l1_voltage_v END, 0.0)," &
+              "  COALESCE(CASE WHEN l2_voltage_v > 50 THEN l2_voltage_v END, 0.0)," &
+              "  COALESCE(CASE WHEN l3_voltage_v > 50 THEN l3_voltage_v END, 0.0)" &
+              "), 0.0))," &
+              "MIN(CASE WHEN freq_hz > 1 THEN freq_hz END)," &
+              "MAX(CASE WHEN freq_hz > 1 THEN freq_hz END)," &
+              "COUNT(*) " &
+              "FROM ksem_samples GROUP BY hk " &
+              "ON CONFLICT(hour_key) DO UPDATE SET " &
+              "hour_ts_ms = MIN(hourly_summary.hour_ts_ms, excluded.hour_ts_ms)," &
+              "import_wh = excluded.import_wh," &
+              "export_wh = excluded.export_wh," &
+              "imp_energy_min_wh = excluded.imp_energy_min_wh," &
+              "imp_energy_max_wh = excluded.imp_energy_max_wh," &
+              "exp_energy_min_wh = excluded.exp_energy_min_wh," &
+              "exp_energy_max_wh = excluded.exp_energy_max_wh," &
+              "peak_import_w = excluded.peak_import_w," &
+              "peak_export_w = excluded.peak_export_w," &
+              "peak_load_w = excluded.peak_load_w," &
+              "voltage_min_v = " & Merge_Min_Expr ("hourly_summary.voltage_min_v", "excluded.voltage_min_v") & "," &
+              "voltage_max_v = " & Merge_Max_Expr ("hourly_summary.voltage_max_v", "excluded.voltage_max_v") & "," &
+              "freq_min_hz = " & Merge_Min_Expr ("hourly_summary.freq_min_hz", "excluded.freq_min_hz") & "," &
+              "freq_max_hz = " & Merge_Max_Expr ("hourly_summary.freq_max_hz", "excluded.freq_max_hz") & "," &
+              "ksem_samples = excluded.ksem_samples;");
+
+            Exec (DB,
+              "WITH inv_m AS (" &
+              "  SELECT (ts_ms / 60000) AS m, AVG(ac_power_w) AS ac_w, MIN(ts_ms) AS ts0 " &
+              "  FROM inverter_samples GROUP BY m" &
+              "), ksem_m AS (" &
+              "  SELECT (ts_ms / 60000) AS m, AVG(total_power_w) AS grid_w, MIN(ts_ms) AS ts0 " &
+              "  FROM ksem_samples GROUP BY m" &
+              "), peaks AS (" &
+              "  SELECT strftime('%Y-%m-%d %H', COALESCE(k.ts0, i.ts0) / 1000, 'unixepoch', 'localtime') AS hk," &
+              "         MAX(MAX(0.0, COALESCE(i.ac_w, 0.0) + COALESCE(k.grid_w, 0.0))) AS p_load " &
+              "  FROM ksem_m k LEFT JOIN inv_m i ON i.m = k.m " &
+              "  GROUP BY hk" &
+              ") " &
+              "UPDATE hourly_summary " &
+              "SET peak_load_w = MAX(COALESCE(peak_load_w, 0.0), " &
+              "  COALESCE((SELECT p_load FROM peaks WHERE peaks.hk = hourly_summary.hour_key), 0.0)) " &
+              "WHERE EXISTS (SELECT 1 FROM peaks WHERE peaks.hk = hourly_summary.hour_key);");
+
+            Exec (DB,
+              "INSERT OR REPLACE INTO daily_summary (" &
+              "day_key,day_ts_ms,yield_wh,import_wh,export_wh," &
+              "inv_energy_min_wh,inv_energy_max_wh,imp_energy_min_wh,imp_energy_max_wh," &
+              "exp_energy_min_wh,exp_energy_max_wh," &
+              "peak_pv_w,peak_load_w,peak_import_w,peak_export_w," &
+              "voltage_min_v,voltage_max_v,freq_min_hz,freq_max_hz,inv_samples,ksem_samples) " &
+              "SELECT " &
+              "substr(hour_key, 1, 10) AS dk," &
+              "MIN(hour_ts_ms)," &
+              "MAX(0.0, COALESCE(MAX(inv_energy_max_wh) - MIN(inv_energy_min_wh), 0.0))," &
+              "MAX(0.0, COALESCE(MAX(imp_energy_max_wh) - MIN(imp_energy_min_wh), 0.0))," &
+              "MAX(0.0, COALESCE(MAX(exp_energy_max_wh) - MIN(exp_energy_min_wh), 0.0))," &
+              "MIN(inv_energy_min_wh), MAX(inv_energy_max_wh)," &
+              "MIN(imp_energy_min_wh), MAX(imp_energy_max_wh)," &
+              "MIN(exp_energy_min_wh), MAX(exp_energy_max_wh)," &
+              "MAX(peak_pv_w), MAX(peak_load_w), MAX(peak_import_w), MAX(peak_export_w)," &
+              "MIN(voltage_min_v), MAX(voltage_max_v)," &
+              "MIN(freq_min_hz), MAX(freq_max_hz)," &
+              "SUM(inv_samples), SUM(ksem_samples) " &
+              "FROM hourly_summary GROUP BY dk;");
+
+            Exec (DB, "COMMIT;");
+         exception
+            when others =>
+               Try_Rollback (DB);
+               raise;
+         end;
+      end if;
+
+      Exec (DB, "PRAGMA user_version = 4;");
 
       Close (DB);
    exception
@@ -328,22 +727,6 @@ package body Monitor.Database is
          Close (DB);
          raise;
    end Initialize_Schema;
-
-   function Count_Table (DB : DB_Descriptor; Table_SQL : String) return Unsigned_64 is
-      Stmt : Sql_Statement := null;
-      Cnt  : Unsigned_64 := 0;
-   begin
-      Prepare (DB, Table_SQL, Stmt);
-      if Step (Stmt) = SQLITE_ROW then
-         Cnt := Unsigned_64 (Integer_64'Max (0, Col_I64 (Stmt, 0)));
-      end if;
-      Finalize (Stmt);
-      return Cnt;
-   exception
-      when others =>
-         Finalize (Stmt);
-         raise;
-   end Count_Table;
 
    -----------------
    -- Open_Writer --
@@ -407,6 +790,23 @@ package body Monitor.Database is
          "trace_json = COALESCE(excluded.trace_json, events.trace_json);",
          H.Stmt_Event);
 
+      Prepare
+        (H.DB,
+         Make_Inv_Rollup_SQL ("hourly_summary", "hour_key", "hour_ts_ms", "%Y-%m-%d %H"),
+         H.Stmt_Hour_Inv);
+      Prepare
+        (H.DB,
+         Make_Inv_Rollup_SQL ("daily_summary", "day_key", "day_ts_ms", "%Y-%m-%d"),
+         H.Stmt_Day_Inv);
+      Prepare
+        (H.DB,
+         Make_KSEM_Rollup_SQL ("hourly_summary", "hour_key", "hour_ts_ms", "%Y-%m-%d %H"),
+         H.Stmt_Hour_KSEM);
+      Prepare
+        (H.DB,
+         Make_KSEM_Rollup_SQL ("daily_summary", "day_key", "day_ts_ms", "%Y-%m-%d"),
+         H.Stmt_Day_KSEM);
+
       H.Inv_Rows   := Count_Table (H.DB, "SELECT COUNT(*) FROM inverter_samples;");
       H.KSEM_Rows  := Count_Table (H.DB, "SELECT COUNT(*) FROM ksem_samples;");
       H.Event_Rows := Count_Table (H.DB, "SELECT COUNT(*) FROM events;");
@@ -427,6 +827,10 @@ package body Monitor.Database is
       Finalize (H.Stmt_KSEM);
       Finalize (H.Stmt_Dev);
       Finalize (H.Stmt_Event);
+      Finalize (H.Stmt_Hour_Inv);
+      Finalize (H.Stmt_Hour_KSEM);
+      Finalize (H.Stmt_Day_Inv);
+      Finalize (H.Stmt_Day_KSEM);
       if H.DB /= null then
          begin
             Exec (H.DB, "PRAGMA wal_checkpoint(TRUNCATE);");
@@ -550,6 +954,36 @@ package body Monitor.Database is
                      end if;
                   end loop;
                end;
+
+               --  Update permanent hourly & daily rollups
+               declare
+                  Has_VLo, Has_VHi : Boolean := False;
+                  V_Lo, V_Hi       : Float := 0.0;
+                  Has_Ld           : Boolean := False;
+                  Load_W           : Float := 0.0;
+                  AC_W             : constant Float :=
+                    (if S.AC_Power_W'Valid then S.AC_Power_W else 0.0);
+               begin
+                  if S.Ts_Ms >= H.Last_Inv_Ts_Ms then
+                     H.Last_Inv_AC_W  := AC_W;
+                     H.Last_Inv_Ts_Ms := S.Ts_Ms;
+                  end if;
+                  if H.Last_KSEM_Ts_Ms > 0
+                    and then abs (S.Ts_Ms - H.Last_KSEM_Ts_Ms) <= 30_000
+                  then
+                     Has_Ld := True;
+                     Load_W := Float'Max (0.0, AC_W + H.Last_KSEM_W);
+                  end if;
+                  if S.Has_Grid_Metrics then
+                     Phase_Voltage_Bounds
+                       (S.AC_Voltage_L1_V, S.AC_Voltage_L2_V, S.AC_Voltage_L3_V,
+                        Has_VLo, V_Lo, Has_VHi, V_Hi);
+                  end if;
+                  Upsert_Inv_Rollup
+                    (H.Stmt_Hour_Inv, S, Has_Ld, Load_W, Has_VLo, V_Lo, Has_VHi, V_Hi);
+                  Upsert_Inv_Rollup
+                    (H.Stmt_Day_Inv, S, Has_Ld, Load_W, Has_VLo, V_Lo, Has_VHi, V_Hi);
+               end;
             end if;
          end loop;
 
@@ -583,6 +1017,32 @@ package body Monitor.Database is
                Bind_Opt_Float (H.Stmt_KSEM, 24, K.RTT_Ms);
                Dummy := Step (H.Stmt_KSEM);
                KSEM_Add := KSEM_Add + 1;
+
+               --  Update permanent hourly & daily rollups
+               declare
+                  Has_VLo, Has_VHi : Boolean := False;
+                  V_Lo, V_Hi       : Float := 0.0;
+                  Grid_W           : constant Float :=
+                    (if K.Total_Power_W'Valid then K.Total_Power_W else 0.0);
+                  Inv_W            : Float := 0.0;
+                  Load_W           : Float;
+               begin
+                  if K.Ts_Ms >= H.Last_KSEM_Ts_Ms then
+                     H.Last_KSEM_W     := Grid_W;
+                     H.Last_KSEM_Ts_Ms := K.Ts_Ms;
+                  end if;
+                  if H.Last_Inv_Ts_Ms > 0
+                    and then abs (K.Ts_Ms - H.Last_Inv_Ts_Ms) <= 30_000
+                  then
+                     Inv_W := H.Last_Inv_AC_W;
+                  end if;
+                  Load_W := Float'Max (0.0, Inv_W + Grid_W);
+                  Phase_Voltage_Bounds
+                    (K.L1.Voltage_V, K.L2.Voltage_V, K.L3.Voltage_V,
+                     Has_VLo, V_Lo, Has_VHi, V_Hi);
+                  Upsert_KSEM_Rollup (H.Stmt_Hour_KSEM, K, Load_W, Has_VLo, V_Lo, Has_VHi, V_Hi);
+                  Upsert_KSEM_Rollup (H.Stmt_Day_KSEM, K, Load_W, Has_VLo, V_Lo, Has_VHi, V_Hi);
+               end;
             end if;
          end loop;
 
@@ -1852,60 +2312,82 @@ package body Monitor.Database is
    ---------------------------------
 
    function Query_Energy_Summary_JSON
-     (DB_Path : String;
-      Days    : Positive := 30) return Unbounded_String
+     (DB_Path     : String;
+      Days        : Positive := 30;
+      Granularity : String   := "day") return Unbounded_String
    is
-      type Day_Row is record
-         Date       : Unbounded_String;
-         Yield_KWh  : IEEE_Float_64 := 0.0;
-         Import_KWh : IEEE_Float_64 := 0.0;
-         Export_KWh : IEEE_Float_64 := 0.0;
-      end record;
+      Gran : constant String :=
+        (if Granularity = "hour" or else Granularity = "month" or else Granularity = "year"
+         then Granularity
+         else "day");
 
-      package Day_Vec is new Ada.Containers.Vectors (Positive, Day_Row);
+      Query_SQL : constant String :=
+        (if Gran = "hour" then
+           "SELECT k,yw,iw,ew,ppv,pld,vmin,vmax,fmin,fmax FROM (" &
+           "  SELECT hour_key AS k, yield_wh AS yw, import_wh AS iw, export_wh AS ew," &
+           "         peak_pv_w AS ppv, peak_load_w AS pld," &
+           "         voltage_min_v AS vmin, voltage_max_v AS vmax," &
+           "         freq_min_hz AS fmin, freq_max_hz AS fmax " &
+           "  FROM hourly_summary ORDER BY hour_key DESC LIMIT ?" &
+           ") ORDER BY k ASC;"
+         elsif Gran = "month" then
+           "SELECT k,yw,iw,ew,ppv,pld,vmin,vmax,fmin,fmax FROM (" &
+           "  SELECT substr(day_key, 1, 7) AS k, SUM(yield_wh) AS yw, SUM(import_wh) AS iw," &
+           "         SUM(export_wh) AS ew, MAX(peak_pv_w) AS ppv, MAX(peak_load_w) AS pld," &
+           "         MIN(voltage_min_v) AS vmin, MAX(voltage_max_v) AS vmax," &
+           "         MIN(freq_min_hz) AS fmin, MAX(freq_max_hz) AS fmax " &
+           "  FROM daily_summary GROUP BY k ORDER BY k DESC LIMIT ?" &
+           ") ORDER BY k ASC;"
+         elsif Gran = "year" then
+           "SELECT k,yw,iw,ew,ppv,pld,vmin,vmax,fmin,fmax FROM (" &
+           "  SELECT substr(day_key, 1, 4) AS k, SUM(yield_wh) AS yw, SUM(import_wh) AS iw," &
+           "         SUM(export_wh) AS ew, MAX(peak_pv_w) AS ppv, MAX(peak_load_w) AS pld," &
+           "         MIN(voltage_min_v) AS vmin, MAX(voltage_max_v) AS vmax," &
+           "         MIN(freq_min_hz) AS fmin, MAX(freq_max_hz) AS fmax " &
+           "  FROM daily_summary GROUP BY k ORDER BY k DESC LIMIT ?" &
+           ") ORDER BY k ASC;"
+         else
+           "SELECT k,yw,iw,ew,ppv,pld,vmin,vmax,fmin,fmax FROM (" &
+           "  SELECT day_key AS k, yield_wh AS yw, import_wh AS iw, export_wh AS ew," &
+           "         peak_pv_w AS ppv, peak_load_w AS pld," &
+           "         voltage_min_v AS vmin, voltage_max_v AS vmax," &
+           "         freq_min_hz AS fmin, freq_max_hz AS fmax " &
+           "  FROM daily_summary ORDER BY day_key DESC LIMIT ?" &
+           ") ORDER BY k ASC;");
 
-      DB        : DB_Descriptor := null;
-      Stmt      : Sql_Statement := null;
-      Cutoff_Ms : constant Integer_64 :=
-        Monitor.Time.Now_Ms - Integer_64 (Days) * 86_400_000;
-      Rows      : Day_Vec.Vector;
-
-      procedure Upsert_Day
-        (Day_Str : String;
-         Kind    : Character;
-         Val1    : IEEE_Float_64;
-         Val2    : IEEE_Float_64 := 0.0)
-      is
-      begin
-         for R of Rows loop
-            if To_String (R.Date) = Day_Str then
-               if Kind = 'Y' then
-                  R.Yield_KWh := Val1;
-               else
-                  R.Import_KWh := Val1;
-                  R.Export_KWh := Val2;
-               end if;
-               return;
-            end if;
-         end loop;
-         declare
-            N : Day_Row;
-         begin
-            N.Date := To_Unbounded_String (Day_Str);
-            if Kind = 'Y' then
-               N.Yield_KWh := Val1;
-            else
-               N.Import_KWh := Val1;
-               N.Export_KWh := Val2;
-            end if;
-            Rows.Append (N);
-         end;
-      end Upsert_Day;
-
+      DB           : DB_Descriptor := null;
+      Stmt         : Sql_Statement := null;
+      Today_Str    : Unbounded_String;
       Total_Yield  : IEEE_Float_64 := 0.0;
       Total_Import : IEEE_Float_64 := 0.0;
       Total_Export : IEEE_Float_64 := 0.0;
-      Today_Str    : Unbounded_String;
+      Have_TY      : Boolean := False;
+      Have_TI      : Boolean := False;
+      Have_TE      : Boolean := False;
+
+      P_Yield  : IEEE_Float_64 := 0.0;
+      P_Import : IEEE_Float_64 := 0.0;
+      P_Export : IEEE_Float_64 := 0.0;
+      P_PeakPV : IEEE_Float_64 := 0.0;
+      P_PeakLd : IEEE_Float_64 := 0.0;
+      P_VMin   : IEEE_Float_64 := 0.0;
+      P_VMax   : IEEE_Float_64 := 0.0;
+      P_FMin   : IEEE_Float_64 := 0.0;
+      P_FMax   : IEEE_Float_64 := 0.0;
+      Has_PPV  : Boolean := False;
+      Has_PLD  : Boolean := False;
+      Has_VMn  : Boolean := False;
+      Has_VMx  : Boolean := False;
+      Has_FMn  : Boolean := False;
+      Has_FMx  : Boolean := False;
+
+      Root   : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+      Totals : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+      PTot   : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+      Days_A : Ada_JSON.JSON_Array := Ada_JSON.Empty_Array;
+
+      function Clamp_Pct (V : IEEE_Float_64) return IEEE_Float_64 is
+        (IEEE_Float_64'Max (0.0, IEEE_Float_64'Min (100.0, V)));
    begin
       Open_Read_Only (DB, DB_Path);
 
@@ -1919,102 +2401,217 @@ package body Monitor.Database is
       end if;
       Finalize (Stmt);
 
+      --  Lifetime totals from permanent daily_summary (survive ring-buffer rotation)
       Prepare
         (DB,
-         "SELECT strftime('%Y-%m-%d', ts_ms / 1000, 'unixepoch', 'localtime') AS d, " &
-         "MAX(ac_energy_wh) - MIN(ac_energy_wh) " &
-         "FROM inverter_samples " &
-         "WHERE ts_ms >= ? AND ac_energy_wh > 0 " &
-         "GROUP BY d ORDER BY d ASC;",
+         "SELECT MAX(inv_energy_max_wh), MAX(imp_energy_max_wh), MAX(exp_energy_max_wh) " &
+         "FROM daily_summary;",
          Stmt);
-      Bind (Stmt, 1, Cutoff_Ms);
-      while Step (Stmt) = SQLITE_ROW loop
-         declare
-            D_Str : constant String := Column (Stmt, 0);
-            Wh    : constant IEEE_Float_64 := IEEE_Float_64'Max (0.0, Col_Double (Stmt, 1));
-         begin
-            Upsert_Day (D_Str, 'Y', Wh / 1000.0);
-         end;
-      end loop;
+      if Step (Stmt) = SQLITE_ROW then
+         if not Is_Null (Stmt, 0) then
+            Total_Yield := Col_Double (Stmt, 0) / 1000.0;
+            Have_TY := True;
+         end if;
+         if not Is_Null (Stmt, 1) then
+            Total_Import := Col_Double (Stmt, 1) / 1000.0;
+            Have_TI := True;
+         end if;
+         if not Is_Null (Stmt, 2) then
+            Total_Export := Col_Double (Stmt, 2) / 1000.0;
+            Have_TE := True;
+         end if;
+      end if;
       Finalize (Stmt);
 
-      Prepare
-        (DB,
-         "SELECT strftime('%Y-%m-%d', ts_ms / 1000, 'unixepoch', 'localtime') AS d, " &
-         "MAX(total_imp_wh) - MIN(total_imp_wh), " &
-         "MAX(total_exp_wh) - MIN(total_exp_wh) " &
-         "FROM ksem_samples " &
-         "WHERE ts_ms >= ? AND (total_imp_wh > 0 OR total_exp_wh > 0) " &
-         "GROUP BY d ORDER BY d ASC;",
-         Stmt);
-      Bind (Stmt, 1, Cutoff_Ms);
+      if not Have_TY then
+         Prepare (DB, "SELECT MAX(ac_energy_wh) FROM inverter_samples;", Stmt);
+         if Step (Stmt) = SQLITE_ROW then
+            Total_Yield := Col_Double (Stmt, 0) / 1000.0;
+         end if;
+         Finalize (Stmt);
+      end if;
+      if not (Have_TI and then Have_TE) then
+         Prepare (DB, "SELECT MAX(total_imp_wh), MAX(total_exp_wh) FROM ksem_samples;", Stmt);
+         if Step (Stmt) = SQLITE_ROW then
+            if not Have_TI then
+               Total_Import := Col_Double (Stmt, 0) / 1000.0;
+            end if;
+            if not Have_TE then
+               Total_Export := Col_Double (Stmt, 1) / 1000.0;
+            end if;
+         end if;
+         Finalize (Stmt);
+      end if;
+
+      Prepare (DB, Query_SQL, Stmt);
+      Bind (Stmt, 1, Integer (Days));
       while Step (Stmt) = SQLITE_ROW loop
          declare
             D_Str  : constant String := Column (Stmt, 0);
-            Imp_Wh : constant IEEE_Float_64 := IEEE_Float_64'Max (0.0, Col_Double (Stmt, 1));
-            Exp_Wh : constant IEEE_Float_64 := IEEE_Float_64'Max (0.0, Col_Double (Stmt, 2));
+            Y_KWh  : constant IEEE_Float_64 := IEEE_Float_64'Max (0.0, Col_Double (Stmt, 1)) / 1000.0;
+            I_KWh  : constant IEEE_Float_64 := IEEE_Float_64'Max (0.0, Col_Double (Stmt, 2)) / 1000.0;
+            E_KWh  : constant IEEE_Float_64 := IEEE_Float_64'Max (0.0, Col_Double (Stmt, 3)) / 1000.0;
+            Self_U : constant IEEE_Float_64 := IEEE_Float_64'Max (0.0, Y_KWh - E_KWh);
+            Cons   : constant IEEE_Float_64 := IEEE_Float_64'Max (0.0, Self_U + I_KWh);
+            D_Obj  : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
          begin
-            Upsert_Day (D_Str, 'K', Imp_Wh / 1000.0, Exp_Wh / 1000.0);
+            P_Yield  := P_Yield + Y_KWh;
+            P_Import := P_Import + I_KWh;
+            P_Export := P_Export + E_KWh;
+
+            Ada_JSON.Set_Field (D_Obj, "date", D_Str);
+            Monitor.JSON.Set_Safe_Double (D_Obj, "yield_kwh", Y_KWh, 3);
+            Monitor.JSON.Set_Safe_Double (D_Obj, "import_kwh", I_KWh, 3);
+            Monitor.JSON.Set_Safe_Double (D_Obj, "export_kwh", E_KWh, 3);
+            Monitor.JSON.Set_Safe_Double (D_Obj, "consumption_kwh", Cons, 3);
+            if Cons > 0.0001 then
+               Monitor.JSON.Set_Safe_Double (D_Obj, "autarky_pct", Clamp_Pct (100.0 * Self_U / Cons), 1);
+            else
+               Ada_JSON.Set_Field (D_Obj, "autarky_pct", Ada_JSON.JSON_Null);
+            end if;
+            if Y_KWh > 0.0001 then
+               Monitor.JSON.Set_Safe_Double
+                 (D_Obj, "self_consumption_pct", Clamp_Pct (100.0 * Self_U / Y_KWh), 1);
+            else
+               Ada_JSON.Set_Field (D_Obj, "self_consumption_pct", Ada_JSON.JSON_Null);
+            end if;
+
+            Set_Opt_Col (D_Obj, "peak_pv_w", Stmt, 4, 1);
+            Set_Opt_Col (D_Obj, "peak_load_w", Stmt, 5, 1);
+            Set_Opt_Col (D_Obj, "voltage_min_v", Stmt, 6, 1);
+            Set_Opt_Col (D_Obj, "voltage_max_v", Stmt, 7, 1);
+            Set_Opt_Col (D_Obj, "freq_min_hz", Stmt, 8, 3);
+            Set_Opt_Col (D_Obj, "freq_max_hz", Stmt, 9, 3);
+
+            if not Is_Null (Stmt, 4) then
+               declare
+                  V : constant IEEE_Float_64 := Col_Double (Stmt, 4);
+               begin
+                  if not Has_PPV or else V > P_PeakPV then
+                     P_PeakPV := V;
+                     Has_PPV  := True;
+                  end if;
+               end;
+            end if;
+            if not Is_Null (Stmt, 5) then
+               declare
+                  V : constant IEEE_Float_64 := Col_Double (Stmt, 5);
+               begin
+                  if not Has_PLD or else V > P_PeakLd then
+                     P_PeakLd := V;
+                     Has_PLD  := True;
+                  end if;
+               end;
+            end if;
+            if not Is_Null (Stmt, 6) then
+               declare
+                  V : constant IEEE_Float_64 := Col_Double (Stmt, 6);
+               begin
+                  if not Has_VMn or else V < P_VMin then
+                     P_VMin  := V;
+                     Has_VMn := True;
+                  end if;
+               end;
+            end if;
+            if not Is_Null (Stmt, 7) then
+               declare
+                  V : constant IEEE_Float_64 := Col_Double (Stmt, 7);
+               begin
+                  if not Has_VMx or else V > P_VMax then
+                     P_VMax  := V;
+                     Has_VMx := True;
+                  end if;
+               end;
+            end if;
+            if not Is_Null (Stmt, 8) then
+               declare
+                  V : constant IEEE_Float_64 := Col_Double (Stmt, 8);
+               begin
+                  if not Has_FMn or else V < P_FMin then
+                     P_FMin  := V;
+                     Has_FMn := True;
+                  end if;
+               end;
+            end if;
+            if not Is_Null (Stmt, 9) then
+               declare
+                  V : constant IEEE_Float_64 := Col_Double (Stmt, 9);
+               begin
+                  if not Has_FMx or else V > P_FMax then
+                     P_FMax  := V;
+                     Has_FMx := True;
+                  end if;
+               end;
+            end if;
+
+            Ada_JSON.Append (Days_A, D_Obj);
          end;
       end loop;
       Finalize (Stmt);
-
-      Prepare (DB, "SELECT MAX(ac_energy_wh) FROM inverter_samples;", Stmt);
-      if Step (Stmt) = SQLITE_ROW then
-         Total_Yield := Col_Double (Stmt, 0) / 1000.0;
-      end if;
-      Finalize (Stmt);
-
-      Prepare (DB, "SELECT MAX(total_imp_wh), MAX(total_exp_wh) FROM ksem_samples;", Stmt);
-      if Step (Stmt) = SQLITE_ROW then
-         Total_Import := Col_Double (Stmt, 0) / 1000.0;
-         Total_Export := Col_Double (Stmt, 1) / 1000.0;
-      end if;
-      Finalize (Stmt);
       Close (DB);
 
-      --  Sort rows lexicographically by YYYY-MM-DD (simple insertion sort)
-      if Natural (Rows.Length) > 1 then
-         for I in 2 .. Rows.Last_Index loop
-            declare
-               Key : constant Day_Row := Rows (I);
-               J   : Integer := I - 1;
-            begin
-               while J >= 1 and then To_String (Rows (J).Date) > To_String (Key.Date) loop
-                  Rows (J + 1) := Rows (J);
-                  J := J - 1;
-               end loop;
-               Rows (J + 1) := Key;
-            end;
-         end loop;
-      end if;
+      Ada_JSON.Set_Field (Root, "granularity", Gran);
+      Ada_JSON.Set_Field (Root, "today", Today_Str);
+
+      Monitor.JSON.Set_Safe_Double (Totals, "yield_kwh", Total_Yield, 2);
+      Monitor.JSON.Set_Safe_Double (Totals, "import_kwh", Total_Import, 2);
+      Monitor.JSON.Set_Safe_Double (Totals, "export_kwh", Total_Export, 2);
+      Ada_JSON.Set_Field (Root, "totals", Totals);
 
       declare
-         Root   : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
-         Totals : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
-         Days_A : Ada_JSON.JSON_Array := Ada_JSON.Empty_Array;
+         P_Self : constant IEEE_Float_64 := IEEE_Float_64'Max (0.0, P_Yield - P_Export);
+         P_Cons : constant IEEE_Float_64 := IEEE_Float_64'Max (0.0, P_Self + P_Import);
       begin
-         Ada_JSON.Set_Field (Root, "today", Today_Str);
-         Monitor.JSON.Set_Safe_Double (Totals, "yield_kwh", Total_Yield, 2);
-         Monitor.JSON.Set_Safe_Double (Totals, "import_kwh", Total_Import, 2);
-         Monitor.JSON.Set_Safe_Double (Totals, "export_kwh", Total_Export, 2);
-         Ada_JSON.Set_Field (Root, "totals", Totals);
-
-         for I in 1 .. Rows.Last_Index loop
-            declare
-               D_Obj : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
-            begin
-               Ada_JSON.Set_Field (D_Obj, "date", Rows (I).Date);
-               Monitor.JSON.Set_Safe_Double (D_Obj, "yield_kwh", Rows (I).Yield_KWh, 3);
-               Monitor.JSON.Set_Safe_Double (D_Obj, "import_kwh", Rows (I).Import_KWh, 3);
-               Monitor.JSON.Set_Safe_Double (D_Obj, "export_kwh", Rows (I).Export_KWh, 3);
-               Ada_JSON.Append (Days_A, D_Obj);
-            end;
-         end loop;
-
-         Ada_JSON.Set_Field (Root, "days", Days_A);
-         return Ada_JSON.Write (Root, Compact => True);
+         Monitor.JSON.Set_Safe_Double (PTot, "yield_kwh", P_Yield, 3);
+         Monitor.JSON.Set_Safe_Double (PTot, "import_kwh", P_Import, 3);
+         Monitor.JSON.Set_Safe_Double (PTot, "export_kwh", P_Export, 3);
+         Monitor.JSON.Set_Safe_Double (PTot, "consumption_kwh", P_Cons, 3);
+         if P_Cons > 0.0001 then
+            Monitor.JSON.Set_Safe_Double (PTot, "autarky_pct", Clamp_Pct (100.0 * P_Self / P_Cons), 1);
+         else
+            Ada_JSON.Set_Field (PTot, "autarky_pct", Ada_JSON.JSON_Null);
+         end if;
+         if P_Yield > 0.0001 then
+            Monitor.JSON.Set_Safe_Double
+              (PTot, "self_consumption_pct", Clamp_Pct (100.0 * P_Self / P_Yield), 1);
+         else
+            Ada_JSON.Set_Field (PTot, "self_consumption_pct", Ada_JSON.JSON_Null);
+         end if;
+         if Has_PPV then
+            Monitor.JSON.Set_Safe_Double (PTot, "peak_pv_w", P_PeakPV, 1);
+         else
+            Ada_JSON.Set_Field (PTot, "peak_pv_w", Ada_JSON.JSON_Null);
+         end if;
+         if Has_PLD then
+            Monitor.JSON.Set_Safe_Double (PTot, "peak_load_w", P_PeakLd, 1);
+         else
+            Ada_JSON.Set_Field (PTot, "peak_load_w", Ada_JSON.JSON_Null);
+         end if;
+         if Has_VMn then
+            Monitor.JSON.Set_Safe_Double (PTot, "voltage_min_v", P_VMin, 1);
+         else
+            Ada_JSON.Set_Field (PTot, "voltage_min_v", Ada_JSON.JSON_Null);
+         end if;
+         if Has_VMx then
+            Monitor.JSON.Set_Safe_Double (PTot, "voltage_max_v", P_VMax, 1);
+         else
+            Ada_JSON.Set_Field (PTot, "voltage_max_v", Ada_JSON.JSON_Null);
+         end if;
+         if Has_FMn then
+            Monitor.JSON.Set_Safe_Double (PTot, "freq_min_hz", P_FMin, 3);
+         else
+            Ada_JSON.Set_Field (PTot, "freq_min_hz", Ada_JSON.JSON_Null);
+         end if;
+         if Has_FMx then
+            Monitor.JSON.Set_Safe_Double (PTot, "freq_max_hz", P_FMax, 3);
+         else
+            Ada_JSON.Set_Field (PTot, "freq_max_hz", Ada_JSON.JSON_Null);
+         end if;
       end;
+      Ada_JSON.Set_Field (Root, "period_totals", PTot);
+      Ada_JSON.Set_Field (Root, "days", Days_A);
+
+      return Ada_JSON.Write (Root, Compact => True);
    exception
       when others =>
          Finalize (Stmt);
@@ -2273,6 +2870,22 @@ package body Monitor.Database is
                "severity,threshold,trigger_value,peak_value,peak_ts_ms,unit,active " &
                "FROM events WHERE start_ts_ms BETWEEN ? AND ? ORDER BY id ASC LIMIT ?;",
                Stmt);
+         when Table_Hourly =>
+            Prepare
+              (DB,
+               "SELECT hour_key,hour_ts_ms,yield_wh,import_wh,export_wh," &
+               "peak_pv_w,peak_load_w,peak_import_w,peak_export_w," &
+               "voltage_min_v,voltage_max_v,freq_min_hz,freq_max_hz,inv_samples,ksem_samples " &
+               "FROM hourly_summary WHERE hour_ts_ms BETWEEN ? AND ? ORDER BY hour_key ASC LIMIT ?;",
+               Stmt);
+         when Table_Daily =>
+            Prepare
+              (DB,
+               "SELECT day_key,day_ts_ms,yield_wh,import_wh,export_wh," &
+               "peak_pv_w,peak_load_w,peak_import_w,peak_export_w," &
+               "voltage_min_v,voltage_max_v,freq_min_hz,freq_max_hz,inv_samples,ksem_samples " &
+               "FROM daily_summary WHERE day_ts_ms BETWEEN ? AND ? ORDER BY day_key ASC LIMIT ?;",
+               Stmt);
       end case;
 
       Bind (Stmt, 1, From_Ms);
@@ -2451,6 +3064,18 @@ package body Monitor.Database is
       Prepare (DB, "SELECT COUNT(*) FROM events;", Stmt);
       if Step (Stmt) = SQLITE_ROW then
          Stats.Event_Rows := Unsigned_64 (Integer_64'Max (0, Col_I64 (Stmt, 0)));
+      end if;
+      Finalize (Stmt);
+
+      Prepare (DB, "SELECT COUNT(*) FROM hourly_summary;", Stmt);
+      if Step (Stmt) = SQLITE_ROW then
+         Stats.Hourly_Rows := Unsigned_64 (Integer_64'Max (0, Col_I64 (Stmt, 0)));
+      end if;
+      Finalize (Stmt);
+
+      Prepare (DB, "SELECT COUNT(*) FROM daily_summary;", Stmt);
+      if Step (Stmt) = SQLITE_ROW then
+         Stats.Daily_Rows := Unsigned_64 (Integer_64'Max (0, Col_I64 (Stmt, 0)));
       end if;
       Finalize (Stmt);
       Close (DB);

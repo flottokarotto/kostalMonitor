@@ -4,9 +4,9 @@ Planned and potential enhancements for **KostalMonitor**.
 
 ## 1. Long-Term Rollups (Hourly / Daily Aggregation)
 
-- [ ] Add permanent `hourly_summary` and `daily_summary` tables (a few KB/year) unaffected by the 1 GB high-resolution ring buffer
-- [ ] Preserve monthly and yearly PV yield, grid import/export, autarky, peak load, and min/max voltage & frequency across ring-buffer rotation
-- [ ] Extend the energy balance chart in the dashboard with month and year views
+- [x] Add permanent `hourly_summary` and `daily_summary` tables (a few KB/year) unaffected by the 1 GB high-resolution ring buffer
+- [x] Preserve monthly and yearly PV yield, grid import/export, autarky, peak load, and min/max voltage & frequency across ring-buffer rotation
+- [x] Extend the energy balance chart in the dashboard with month and year views
 
 ## 2. Event Notifications (Push / Webhook)
 

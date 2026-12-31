@@ -104,11 +104,11 @@ The React dashboard connects to `ws://<host>:<port>/ws` for server-pushed update
 | `GET /api/mppt/history?from=<ms>&to=<ms>&buckets=<n>` | Per-string MPPT time series (V, A, W) |
 | `GET /api/ksem/phases?from=<ms>&to=<ms>&buckets=<n>` | 3-phase history (L1/L2/L3 W, V, A, frequency, VA, VAR, PF) |
 | `GET /api/grid/quality?from=<ms>&to=<ms>` | EN 50160 power-quality report (10-min RMS voltages/unbalance, 10-s frequency percentiles), automatic load-step grid impedance estimation (`R_L`, `R_L+N`, `R_N`), and per-phase load asymmetry |
-| `GET /api/energy/summary?days=<n>` | Daily energy balance (yield, grid import, grid export in kWh) |
+| `GET /api/energy/summary?days=<n>&granularity=hour\|day\|month\|year` | Long-term energy balance from permanent rollups (yield, grid import/export, consumption, autarky %, self-consumption %, peak PV/load, min/max voltage & frequency, plus lifetime totals) |
 | `GET /api/events?from=<ms>&to=<ms>&limit=<n>&severity=<...>&source=<...>` | Recorded power-quality & system events (summary + event list, newest first) |
 | `GET /api/events/trace?id=<n>` | Event metadata plus captured raw pre-/during-/post-trigger waveform trace |
 | `GET /api/status` | Device metadata, poller statistics, config summary (incl. `max_samples`, `max_events`, DB intervals, PT1 `tau`, and `event_thresholds`), and SQLite row counts / file size |
-| `GET /api/export.csv?table=inverter\|ksem\|mppt\|events&from=<ms>&to=<ms>` | CSV export for the selected time window |
+| `GET /api/export.csv?table=inverter\|ksem\|mppt\|events\|hourly\|daily&from=<ms>&to=<ms>` | CSV export for the selected time window |
 
 ## Signal Processing & Anti-Aliasing (PT1 Oversampling & Decimation)
 
@@ -273,7 +273,7 @@ Observed on real **KOSTAL Smart Energy Meter G2** (`Model 203`) and **PLENTICORE
 
 ## Database Schema (SQLite)
 
-The database runs in **WAL mode** with schema version `PRAGMA user_version = 3` (automatically migrated in place from `v1`/`v2` on startup):
+The database runs in **WAL mode** with schema version `PRAGMA user_version = 4` (automatically migrated in place from `v1`/`v2`/`v3` on startup, including automatic backfill of permanent rollups from existing raw samples):
 
 ```sql
 PRAGMA journal_mode = WAL;
@@ -281,7 +281,7 @@ PRAGMA synchronous = NORMAL;
 PRAGMA temp_store = MEMORY;
 PRAGMA cache_size = -16000;
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 3;
+PRAGMA user_version = 4;
 ```
 
 ### Tables
@@ -398,6 +398,57 @@ CREATE TABLE IF NOT EXISTS events (
   trace_json TEXT                 -- Compact [[ts_ms, value], ...] pre-/post-trigger trace
 );
 CREATE INDEX IF NOT EXISTS idx_events_start ON events (start_ts_ms);
+
+-- Permanent long-term rollups (unaffected by ring-buffer eviction & retention pruning)
+CREATE TABLE IF NOT EXISTS hourly_summary (
+  hour_key TEXT PRIMARY KEY,      -- Local 'YYYY-MM-DD HH'
+  hour_ts_ms INTEGER NOT NULL,
+  yield_wh REAL NOT NULL DEFAULT 0,
+  import_wh REAL NOT NULL DEFAULT 0,
+  export_wh REAL NOT NULL DEFAULT 0,
+  inv_energy_min_wh REAL,
+  inv_energy_max_wh REAL,
+  imp_energy_min_wh REAL,
+  imp_energy_max_wh REAL,
+  exp_energy_min_wh REAL,
+  exp_energy_max_wh REAL,
+  peak_pv_w REAL,
+  peak_load_w REAL,
+  peak_import_w REAL,
+  peak_export_w REAL,
+  voltage_min_v REAL,
+  voltage_max_v REAL,
+  freq_min_hz REAL,
+  freq_max_hz REAL,
+  inv_samples INTEGER NOT NULL DEFAULT 0,
+  ksem_samples INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_hourly_ts ON hourly_summary (hour_ts_ms);
+
+CREATE TABLE IF NOT EXISTS daily_summary (
+  day_key TEXT PRIMARY KEY,       -- Local 'YYYY-MM-DD'
+  day_ts_ms INTEGER NOT NULL,
+  yield_wh REAL NOT NULL DEFAULT 0,
+  import_wh REAL NOT NULL DEFAULT 0,
+  export_wh REAL NOT NULL DEFAULT 0,
+  inv_energy_min_wh REAL,
+  inv_energy_max_wh REAL,
+  imp_energy_min_wh REAL,
+  imp_energy_max_wh REAL,
+  exp_energy_min_wh REAL,
+  exp_energy_max_wh REAL,
+  peak_pv_w REAL,
+  peak_load_w REAL,
+  peak_import_w REAL,
+  peak_export_w REAL,
+  voltage_min_v REAL,
+  voltage_max_v REAL,
+  freq_min_hz REAL,
+  freq_max_hz REAL,
+  inv_samples INTEGER NOT NULL DEFAULT 0,
+  ksem_samples INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_daily_ts ON daily_summary (day_ts_ms);
 ```
 
 ### Notes
@@ -406,6 +457,7 @@ CREATE INDEX IF NOT EXISTS idx_events_start ON events (start_ts_ms);
 - **Clock-jump resilience**: Because `ts_ms` is **not** the primary key, NTP backward steps, missing-RTC boots, or duplicate timestamps never overwrite existing rows or corrupt `mppt_samples` linkage. Ring-buffer eviction deletes strictly FIFO by monotonic `id` (`sample_id` for `mppt_samples`), so a bogus future timestamp cannot pin itself in the database while evicting newer valid rows. Existing `user_version = 1` databases are migrated atomically to `v2` on startup.
 - **Sign conventions**: `ksem_samples.total_power_w` is positive for **grid import** and negative for **grid export**; `inverter_samples.bat_power_w` is positive when **charging** and negative when **discharging**.
 - **Storage size & ring-buffer overflow**: Including the secondary `ts_ms` indexes, `--max-samples` defaults to `2000000` rows per table (≈ `1 GB`). The database operates as a strict FIFO ring buffer and automatically evicts the oldest-inserted entries from `inverter_samples` (including matching `mppt_samples` by `sample_id`) and independently from `ksem_samples`. At the default decimated write intervals (`2000 ms` KSEM / `5000 ms` inverter), `1 GB` holds ~**46 days** of KSEM data and ~**115 days** of inverter data.
+- **Permanent rollups**: `hourly_summary` and `daily_summary` are updated incrementally inside the same write transaction and are **exempt** from both `--max-samples` FIFO eviction and `--retention-days` pruning, preserving monthly/yearly yield, grid import/export, autarky, peak PV/load, and voltage/frequency bounds across ring-buffer rotation.
 
 ## Tests
 

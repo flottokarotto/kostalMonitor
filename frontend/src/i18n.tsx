@@ -61,7 +61,21 @@ export interface Translations {
   pvMax: string;
   pvMin: string;
   dailyBalanceTitle: string;
+  monthlyBalanceTitle: string;
+  yearlyBalanceTitle: string;
+  granDay: string;
+  granMonth: string;
+  granYear: string;
   daysRecorded: string;
+  monthsRecorded: string;
+  yearsRecorded: string;
+  periodYield: string;
+  periodImportExport: string;
+  periodAutarky: string;
+  periodPeaks: string;
+  periodGridRange: string;
+  peakPv: string;
+  peakLoad: string;
   pvYield: string;
   exportLabel: string;
   importLabel: string;
@@ -173,7 +187,10 @@ export interface Translations {
   csvKsem: string;
   csvMppt: string;
   csvEvents: string;
+  csvHourly: string;
+  csvDaily: string;
   eventRows: string;
+  rollupRows: string;
 
   // Events tab
   eventsActive: string;
@@ -316,7 +333,21 @@ const DE: Translations = {
   pvMax: 'PV Max',
   pvMin: 'PV Min',
   dailyBalanceTitle: 'Tages-Energiebilanz (letzte 30 Tage)',
+  monthlyBalanceTitle: 'Monats-Energiebilanz (letzte 12 Monate)',
+  yearlyBalanceTitle: 'Jahres-Energiebilanz (Langzeit-Rollup)',
+  granDay: 'Tage',
+  granMonth: 'Monate',
+  granYear: 'Jahre',
   daysRecorded: 'Tage erfasst',
+  monthsRecorded: 'Monate erfasst',
+  yearsRecorded: 'Jahre erfasst',
+  periodYield: 'PV-Ertrag (Zeitraum)',
+  periodImportExport: 'Bezug / Einspeisung',
+  periodAutarky: 'Autarkie / Verbrauch',
+  periodPeaks: 'Spitzenlast PV / Haus',
+  periodGridRange: 'Netzbereich U / f',
+  peakPv: 'PV-Spitze',
+  peakLoad: 'Last-Spitze',
   pvYield: 'PV-Ertrag',
   exportLabel: 'Einspeisung',
   importLabel: 'Netzbezug',
@@ -422,7 +453,10 @@ const DE: Translations = {
   csvKsem: 'KSEM / Netz CSV',
   csvMppt: 'MPPT Strings CSV',
   csvEvents: 'Ereignisse CSV',
+  csvHourly: 'Stunden-Rollups CSV',
+  csvDaily: 'Tages-Rollups CSV',
   eventRows: 'Ereignis-Zeilen',
+  rollupRows: 'Rollups (1h / 1d)',
 
   eventsActive: 'Aktive Ereignisse',
   eventsTotal: 'Erfasste Ereignisse',
@@ -563,7 +597,21 @@ const EN: Translations = {
   pvMax: 'PV Max',
   pvMin: 'PV Min',
   dailyBalanceTitle: 'Daily Energy Balance (Last 30 Days)',
+  monthlyBalanceTitle: 'Monthly Energy Balance (Last 12 Months)',
+  yearlyBalanceTitle: 'Yearly Energy Balance (Long-Term Rollup)',
+  granDay: 'Days',
+  granMonth: 'Months',
+  granYear: 'Years',
   daysRecorded: 'days recorded',
+  monthsRecorded: 'months recorded',
+  yearsRecorded: 'years recorded',
+  periodYield: 'PV Yield (Period)',
+  periodImportExport: 'Import / Export',
+  periodAutarky: 'Autarky / Load',
+  periodPeaks: 'Peak PV / Load',
+  periodGridRange: 'Grid Range U / f',
+  peakPv: 'Peak PV',
+  peakLoad: 'Peak Load',
   pvYield: 'PV Yield',
   exportLabel: 'Export',
   importLabel: 'Import',
@@ -669,7 +717,10 @@ const EN: Translations = {
   csvKsem: 'KSEM / Grid CSV',
   csvMppt: 'MPPT Strings CSV',
   csvEvents: 'Events CSV',
+  csvHourly: 'Hourly Rollups CSV',
+  csvDaily: 'Daily Rollups CSV',
   eventRows: 'Event Rows',
+  rollupRows: 'Rollups (1h / 1d)',
 
   eventsActive: 'Active Events',
   eventsTotal: 'Recorded Events',

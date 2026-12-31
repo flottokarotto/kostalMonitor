@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -13,7 +13,13 @@ import {
   YAxis,
 } from 'recharts';
 import { BatteryCharging, Home, Sun, TrendingUp, Zap } from 'lucide-react';
-import type { EnergySummaryResponse, HistoryResponse, LiveSnapshot } from '../api';
+import {
+  api,
+  type EnergyDay,
+  type EnergySummaryResponse,
+  type HistoryResponse,
+  type LiveSnapshot,
+} from '../api';
 import { fmtNum, fmtPower, fmtPowerFactor, fmtTimeAxis, fmtTimestampFull } from '../format';
 import { useI18n } from '../i18n';
 import { EnergyFlow } from './EnergyFlow';
@@ -26,8 +32,48 @@ interface OverviewTabProps {
 }
 
 export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps) {
-  const { lang, t } = useI18n();
+  const { lang, locale, t } = useI18n();
   const [showEnvelope, setShowEnvelope] = useState(false);
+  const [balanceGranularity, setBalanceGranularity] = useState<'day' | 'month' | 'year'>('day');
+  const [periodEnergy, setPeriodEnergy] = useState<EnergySummaryResponse | null>(null);
+
+  useEffect(() => {
+    if (balanceGranularity === 'day') return;
+    let cancelled = false;
+    const count = balanceGranularity === 'month' ? 12 : 10;
+    api
+      .energySummary(count, balanceGranularity)
+      .then((res) => {
+        if (!cancelled) setPeriodEnergy(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [balanceGranularity, energy]);
+
+  const activeEnergy = balanceGranularity === 'day' ? energy : periodEnergy;
+  const pt = activeEnergy?.period_totals;
+  const fmtBucketLabel = (key: string) => {
+    if (balanceGranularity === 'month' && /^\d{4}-\d{2}$/.test(key)) {
+      const [y, m] = key.split('-').map(Number);
+      const dt = new Date(y, m - 1, 1);
+      return dt.toLocaleDateString(locale, { month: 'short', year: '2-digit' });
+    }
+    return key;
+  };
+  const balanceTitle =
+    balanceGranularity === 'month'
+      ? t.monthlyBalanceTitle
+      : balanceGranularity === 'year'
+      ? t.yearlyBalanceTitle
+      : t.dailyBalanceTitle;
+  const balanceUnit =
+    balanceGranularity === 'month'
+      ? t.monthsRecorded
+      : balanceGranularity === 'year'
+      ? t.yearsRecorded
+      : t.daysRecorded;
 
   const gridW = live.derived.grid_power_w;
   const gridImport = gridW >= 0;
@@ -241,28 +287,113 @@ export function OverviewTab({ live, history, energy, rangeMs }: OverviewTabProps
 
         <div className="panel col-12">
           <div className="panel-header">
-            <h2 className="panel-title">{t.dailyBalanceTitle}</h2>
-            <span className="panel-meta">
-              {energy ? `${energy.days.length} ${t.daysRecorded}` : '—'}
-            </span>
+            <h2 className="panel-title">{balanceTitle}</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {(['day', 'month', 'year'] as const).map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  className={`toggle-chip ${balanceGranularity === g ? 'active' : ''}`}
+                  onClick={() => setBalanceGranularity(g)}
+                >
+                  {g === 'day' ? t.granDay : g === 'month' ? t.granMonth : t.granYear}
+                </button>
+              ))}
+              <span className="panel-meta">
+                {activeEnergy ? `${activeEnergy.days.length} ${balanceUnit}` : '—'}
+              </span>
+            </div>
           </div>
+          {pt && (
+            <div className="kv-list" style={{ marginBottom: '0.9rem' }}>
+              <div className="kv-item">
+                <div className="kv-label">{t.periodYield}</div>
+                <div className="kv-val">
+                  {pt.yield_kwh.toFixed(2)} kWh
+                  {pt.self_consumption_pct != null ? ` · ${pt.self_consumption_pct.toFixed(1)}%` : ''}
+                </div>
+              </div>
+              <div className="kv-item">
+                <div className="kv-label">{t.periodImportExport}</div>
+                <div className="kv-val">
+                  {pt.import_kwh.toFixed(2)} / {pt.export_kwh.toFixed(2)} kWh
+                </div>
+              </div>
+              <div className="kv-item">
+                <div className="kv-label">{t.periodAutarky}</div>
+                <div className="kv-val">
+                  {pt.autarky_pct != null ? `${pt.autarky_pct.toFixed(1)}%` : '—'} · {pt.consumption_kwh.toFixed(2)} kWh
+                </div>
+              </div>
+              <div className="kv-item">
+                <div className="kv-label">{t.periodPeaks}</div>
+                <div className="kv-val">
+                  {pt.peak_pv_w != null ? fmtPower(pt.peak_pv_w) : '—'} / {pt.peak_load_w != null ? fmtPower(pt.peak_load_w) : '—'}
+                </div>
+              </div>
+              <div className="kv-item">
+                <div className="kv-label">{t.periodGridRange}</div>
+                <div className="kv-val">
+                  {pt.voltage_min_v != null && pt.voltage_max_v != null
+                    ? `${pt.voltage_min_v.toFixed(1)}–${pt.voltage_max_v.toFixed(1)} V`
+                    : '—'}
+                  {' · '}
+                  {pt.freq_min_hz != null && pt.freq_max_hz != null
+                    ? `${pt.freq_min_hz.toFixed(2)}–${pt.freq_max_hz.toFixed(2)} Hz`
+                    : '—'}
+                </div>
+              </div>
+            </div>
+          )}
           <div className="chart-box compact">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={energy?.days ?? []} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+              <BarChart data={activeEnergy?.days ?? []} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke="rgba(148,163,184,0.12)" strokeDasharray="3 3" />
-                <XAxis dataKey="date" stroke="#94a3b8" fontSize={11} />
+                <XAxis dataKey="date" tickFormatter={fmtBucketLabel} stroke="#94a3b8" fontSize={11} />
                 <YAxis stroke="#94a3b8" fontSize={11} tickFormatter={(v) => `${v} kWh`} />
                 <Tooltip
-                  contentStyle={{
-                    background: '#0f172a',
-                    border: '1px solid rgba(148,163,184,0.25)',
-                    borderRadius: 10,
-                    fontSize: 12,
+                  content={({ active, payload }) => {
+                    if (!active || !payload || payload.length === 0) return null;
+                    const row = payload[0]?.payload as EnergyDay | undefined;
+                    if (!row) return null;
+                    return (
+                      <div
+                        style={{
+                          background: '#0f172a',
+                          border: '1px solid rgba(148,163,184,0.25)',
+                          borderRadius: 10,
+                          padding: '0.6rem 0.75rem',
+                          fontSize: 12,
+                          lineHeight: 1.5,
+                        }}
+                      >
+                        <div style={{ fontWeight: 600, marginBottom: '0.25rem' }}>{fmtBucketLabel(row.date)}</div>
+                        <div style={{ color: '#fcd34d' }}>{t.pvYield}: {row.yield_kwh.toFixed(3)} kWh</div>
+                        <div style={{ color: '#6ee7b7' }}>{t.exportLabel}: {row.export_kwh.toFixed(3)} kWh</div>
+                        <div style={{ color: '#fca5a5' }}>{t.importLabel}: {row.import_kwh.toFixed(3)} kWh</div>
+                        {row.autarky_pct != null && (
+                          <div style={{ color: '#c7d2fe' }}>{t.autarky}: {row.autarky_pct.toFixed(1)}%</div>
+                        )}
+                        {(row.peak_pv_w != null || row.peak_load_w != null) && (
+                          <div style={{ color: '#94a3b8' }}>
+                            {t.peakPv}: {row.peak_pv_w != null ? fmtPower(row.peak_pv_w) : '—'} · {t.peakLoad}: {row.peak_load_w != null ? fmtPower(row.peak_load_w) : '—'}
+                          </div>
+                        )}
+                        {((row.voltage_min_v != null && row.voltage_max_v != null) ||
+                          (row.freq_min_hz != null && row.freq_max_hz != null)) && (
+                          <div style={{ color: '#94a3b8' }}>
+                            {row.voltage_min_v != null && row.voltage_max_v != null
+                              ? `${row.voltage_min_v.toFixed(1)}–${row.voltage_max_v.toFixed(1)} V`
+                              : '—'}
+                            {' · '}
+                            {row.freq_min_hz != null && row.freq_max_hz != null
+                              ? `${row.freq_min_hz.toFixed(3)}–${row.freq_max_hz.toFixed(3)} Hz`
+                              : '—'}
+                          </div>
+                        )}
+                      </div>
+                    );
                   }}
-                  formatter={(v: unknown, name: string) => [
-                    typeof v === 'number' ? `${v.toFixed(3)} kWh` : String(v),
-                    name,
-                  ]}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Bar dataKey="yield_kwh" name={t.pvYield} fill="#f59e0b" radius={[4, 4, 0, 0]} isAnimationActive={false} />

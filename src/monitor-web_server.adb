@@ -249,10 +249,30 @@ package body Monitor.Web_Server is
 
       elsif URI = "/api/energy/summary" then
          declare
-            Days : constant Positive := Parse_Pos_Param (Params, "days", 30, 365);
+            Raw_Gran : constant String := AWS.Parameters.Get (Params, "granularity");
+            Gran     : constant String :=
+              (if Raw_Gran = "hour" or else Raw_Gran = "month" or else Raw_Gran = "year"
+               then Raw_Gran
+               else "day");
+            Def_Cnt  : constant Positive :=
+              (if Gran = "hour" then 48
+               elsif Gran = "month" then 12
+               elsif Gran = "year" then 10
+               else 30);
+            Max_Cnt  : constant Positive :=
+              (if Gran = "hour" then 720
+               elsif Gran = "month" then 120
+               elsif Gran = "year" then 50
+               else 3660);
+            Days_Raw : constant String := AWS.Parameters.Get (Params, "days");
+            Lim_Raw  : constant String := AWS.Parameters.Get (Params, "limit");
+            Count    : constant Positive :=
+              (if Days_Raw'Length > 0 then Parse_Pos_Param (Params, "days", Def_Cnt, Max_Cnt)
+               elsif Lim_Raw'Length > 0 then Parse_Pos_Param (Params, "limit", Def_Cnt, Max_Cnt)
+               else Def_Cnt);
          begin
             return JSON_Response
-              (Monitor.Database.Query_Energy_Summary_JSON (DB_Path, Days));
+              (Monitor.Database.Query_Energy_Summary_JSON (DB_Path, Count, Gran));
          end;
 
       elsif URI = "/api/events" then
@@ -348,6 +368,12 @@ package body Monitor.Web_Server is
             elsif Tbl_S = "events" then
                Tbl  := Monitor.Database.Table_Events;
                Name := To_Unbounded_String ("kostal_events.csv");
+            elsif Tbl_S = "hourly" then
+               Tbl  := Monitor.Database.Table_Hourly;
+               Name := To_Unbounded_String ("kostal_hourly_summary.csv");
+            elsif Tbl_S = "daily" then
+               Tbl  := Monitor.Database.Table_Daily;
+               Name := To_Unbounded_String ("kostal_daily_summary.csv");
             elsif Tbl_S = "ksem" or else Tbl_S = "" then
                Tbl  := Monitor.Database.Table_KSEM;
                Name := To_Unbounded_String ("kostal_ksem.csv");

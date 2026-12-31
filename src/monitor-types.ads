@@ -178,6 +178,8 @@ package Monitor.Types is
       KSEM_Rows     : Interfaces.Unsigned_64 := 0;
       MPPT_Rows     : Interfaces.Unsigned_64 := 0;
       Event_Rows    : Interfaces.Unsigned_64 := 0;
+      Hourly_Rows   : Interfaces.Unsigned_64 := 0;
+      Daily_Rows    : Interfaces.Unsigned_64 := 0;
       Earliest_Ms   : Monitor.Time.Timestamp_Ms := 0;
       Latest_Ms     : Monitor.Time.Timestamp_Ms := 0;
       File_Bytes    : Interfaces.Unsigned_64 := 0;

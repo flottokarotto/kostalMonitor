@@ -98,6 +98,14 @@ export function SystemTab({ live, status, rangeWindow }: SystemTabProps) {
           <div className="kv-item"><div className="kv-label">{t.mpptRows}</div><div className="kv-val">{db ? db.mppt_rows.toLocaleString(locale) : '—'}</div></div>
           <div className="kv-item"><div className="kv-label">{t.eventRows}</div><div className="kv-val">{db ? db.event_rows.toLocaleString(locale) : '—'}</div></div>
           <div className="kv-item">
+            <div className="kv-label">{t.rollupRows}</div>
+            <div className="kv-val">
+              {db
+                ? `${(db.hourly_rows ?? 0).toLocaleString(locale)} / ${(db.daily_rows ?? 0).toLocaleString(locale)}`
+                : '—'}
+            </div>
+          </div>
+          <div className="kv-item">
             <div className="kv-label">{t.maxSamplesOverflow}</div>
             <div className="kv-val">
               {status
@@ -135,6 +143,12 @@ export function SystemTab({ live, status, rangeWindow }: SystemTabProps) {
           </a>
           <a className="btn" href={api.exportCsvUrl('events', rangeWindow.from, rangeWindow.to)} download>
             <Download size={15} /> {t.csvEvents}
+          </a>
+          <a className="btn" href={api.exportCsvUrl('hourly', rangeWindow.from, rangeWindow.to)} download>
+            <Download size={15} /> {t.csvHourly}
+          </a>
+          <a className="btn" href={api.exportCsvUrl('daily', rangeWindow.from, rangeWindow.to)} download>
+            <Download size={15} /> {t.csvDaily}
           </a>
         </div>
       </div>

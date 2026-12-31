@@ -140,6 +140,8 @@ package body Monitor.JSON is
       Set_U64 (Obj, "ksem_rows", Stats.KSEM_Rows);
       Set_U64 (Obj, "mppt_rows", Stats.MPPT_Rows);
       Set_U64 (Obj, "event_rows", Stats.Event_Rows);
+      Set_U64 (Obj, "hourly_rows", Stats.Hourly_Rows);
+      Set_U64 (Obj, "daily_rows", Stats.Daily_Rows);
       Set_Field (Obj, "earliest_ms", Int_64 (Stats.Earliest_Ms));
       Set_Field (Obj, "latest_ms", Int_64 (Stats.Latest_Ms));
       Set_U64 (Obj, "file_bytes", Stats.File_Bytes);

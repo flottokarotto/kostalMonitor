@@ -186,20 +186,48 @@ export interface KsemPhasesResponse {
   points: KsemPhasePoint[];
 }
 
+export type EnergyGranularity = 'hour' | 'day' | 'month' | 'year';
+
 export interface EnergyDay {
   date: string;
   yield_kwh: number;
   import_kwh: number;
   export_kwh: number;
+  consumption_kwh?: number;
+  autarky_pct?: number | null;
+  self_consumption_pct?: number | null;
+  peak_pv_w?: number | null;
+  peak_load_w?: number | null;
+  voltage_min_v?: number | null;
+  voltage_max_v?: number | null;
+  freq_min_hz?: number | null;
+  freq_max_hz?: number | null;
+}
+
+export interface EnergyPeriodTotals {
+  yield_kwh: number;
+  import_kwh: number;
+  export_kwh: number;
+  consumption_kwh: number;
+  autarky_pct: number | null;
+  self_consumption_pct: number | null;
+  peak_pv_w: number | null;
+  peak_load_w: number | null;
+  voltage_min_v: number | null;
+  voltage_max_v: number | null;
+  freq_min_hz: number | null;
+  freq_max_hz: number | null;
 }
 
 export interface EnergySummaryResponse {
+  granularity?: EnergyGranularity;
   today?: string;
   totals: {
     yield_kwh: number;
     import_kwh: number;
     export_kwh: number;
   };
+  period_totals?: EnergyPeriodTotals;
   days: EnergyDay[];
 }
 
@@ -390,6 +418,8 @@ export interface SystemStatusResponse {
     ksem_rows: number;
     mppt_rows: number;
     event_rows: number;
+    hourly_rows?: number;
+    daily_rows?: number;
     earliest_ms: number;
     latest_ms: number;
     file_bytes: number;
@@ -452,7 +482,10 @@ export const api = {
     fetchJSON<KsemPhasesResponse>(`/api/ksem/phases?from=${Math.floor(fromMs)}&to=${Math.floor(toMs)}&buckets=${buckets}`),
   gridQuality: (fromMs: number, toMs: number) =>
     fetchJSON<GridQualityResponse>(`/api/grid/quality?from=${Math.floor(fromMs)}&to=${Math.floor(toMs)}`),
-  energySummary: (days = 30) => fetchJSON<EnergySummaryResponse>(`/api/energy/summary?days=${days}`),
+  energySummary: (days = 30, granularity: EnergyGranularity = 'day') =>
+    fetchJSON<EnergySummaryResponse>(
+      `/api/energy/summary?days=${days}&granularity=${granularity}`
+    ),
   events: (fromMs: number, toMs: number, limit = 200, severity = '', source = '') => {
     const q = new URLSearchParams({
       from: String(Math.floor(fromMs)),
@@ -466,6 +499,10 @@ export const api = {
   eventTrace: (id: number) => fetchJSON<EventTraceResponse>(`/api/events/trace?id=${id}`),
   triggerDemoEvent: () => postJSON<DemoEventResponse>('/api/events/demo'),
   status: () => fetchJSON<SystemStatusResponse>('/api/status'),
-  exportCsvUrl: (table: 'inverter' | 'ksem' | 'mppt' | 'events', fromMs: number, toMs: number) =>
+  exportCsvUrl: (
+    table: 'inverter' | 'ksem' | 'mppt' | 'events' | 'hourly' | 'daily',
+    fromMs: number,
+    toMs: number
+  ) =>
     `/api/export.csv?table=${table}&from=${Math.floor(fromMs)}&to=${Math.floor(toMs)}`,
 };

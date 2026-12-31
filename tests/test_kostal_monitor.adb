@@ -734,8 +734,8 @@ procedure Test_Kostal_Monitor is
          Monitor.Database.Initialize_Schema (Tmp_DB);
 
          Ada_Sqlite_Thin.Open (Raw_DB, Tmp_DB, Busy_Timeout => 5000);
-         Assert (Ada_Sqlite_Thin.Get_Schema_User_Version (Raw_DB) = "3",
-                 "Migration updated PRAGMA user_version to 3");
+         Assert (Ada_Sqlite_Thin.Get_Schema_User_Version (Raw_DB) = "4",
+                 "Migration updated PRAGMA user_version to 4");
          Ada_Sqlite_Thin.Close (Raw_DB);
 
          declare
@@ -1398,12 +1398,243 @@ procedure Test_Kostal_Monitor is
               "Cyclic schedule wraps back to Scenario 1 after 210s");
    end Test_Simulator_Cyclic_Events;
 
+   procedure Test_Long_Term_Rollups is
+      W   : Monitor.Database.Writer_Handle;
+      T1  : constant Monitor.Time.Timestamp_Ms := 1_763_208_000_000;  --  2025-11-15 12:00Z
+      T2  : constant Monitor.Time.Timestamp_Ms := 1_766_232_000_000;  --  2025-12-20 12:00Z
+      T3  : constant Monitor.Time.Timestamp_Ms := 1_768_046_400_000;  --  2026-01-10 12:00Z
+      Hr  : constant Integer_64 := 3_600_000;
+
+      procedure Push_Day
+        (T0          : Monitor.Time.Timestamp_Ms;
+         Inv_Start   : Float;
+         Inv_Delta   : Float;
+         Imp_Start   : Float;
+         Imp_Delta   : Float;
+         Exp_Start   : Float;
+         Exp_Delta   : Float;
+         PV_Peak     : Float;
+         Grid_Imp    : Float;
+         V_Min, V_Max : Float;
+         F_Min, F_Max : Float)
+      is
+         Inv_B : constant Inverter_Sample_Array (1 .. 2) :=
+           [1 => (Ts_Ms           => T0,
+                  AC_Power_W      => 1000.0,
+                  DC_Power_W      => 1050.0,
+                  AC_Energy_Wh    => Inv_Start,
+                  Has_Grid_Metrics => False,
+                  Valid           => True,
+                  others          => <>),
+            2 => (Ts_Ms           => T0 + Hr,
+                  AC_Power_W      => 1500.0,
+                  DC_Power_W      => PV_Peak,
+                  AC_Energy_Wh    => Inv_Start + Inv_Delta,
+                  Has_Grid_Metrics => False,
+                  Valid           => True,
+                  others          => <>)];
+         KSEM_B : constant KSEM_Sample_Array (1 .. 2) :=
+           [1 => (Ts_Ms         => T0,
+                  Total_Power_W => 500.0,
+                  Frequency_Hz  => F_Min,
+                  Total_Imp_Wh  => Imp_Start,
+                  Total_Exp_Wh  => Exp_Start,
+                  L1            => (200.0, V_Min, 1.0, 200.0, 0.0, 1.0),
+                  L2            => (150.0, 230.0, 1.0, 150.0, 0.0, 1.0),
+                  L3            => (150.0, 230.0, 1.0, 150.0, 0.0, 1.0),
+                  Valid         => True,
+                  others        => <>),
+            2 => (Ts_Ms         => T0 + Hr,
+                  Total_Power_W => Grid_Imp,
+                  Frequency_Hz  => F_Max,
+                  Total_Imp_Wh  => Imp_Start + Imp_Delta,
+                  Total_Exp_Wh  => Exp_Start + Exp_Delta,
+                  L1            => (Grid_Imp * 0.4, V_Max, 2.0, Grid_Imp * 0.4, 0.0, 1.0),
+                  L2            => (Grid_Imp * 0.3, 230.5, 2.0, Grid_Imp * 0.3, 0.0, 1.0),
+                  L3            => (Grid_Imp * 0.3, 230.2, 2.0, Grid_Imp * 0.3, 0.0, 1.0),
+                  Valid         => True,
+                  others        => <>)];
+      begin
+         Monitor.Database.Flush_Batch (W, Inv_B, KSEM_B);
+      end Push_Day;
+   begin
+      Put_Line ("--- Long-Term Rollups (Hourly/Daily/Monthly/Yearly) Tests ---");
+      Cleanup_DB;
+      Monitor.Database.Initialize_Schema (Tmp_DB);
+      Monitor.Database.Open_Writer (W, Tmp_DB);
+
+      --  Day 1 (2025-11-15): yield 10 kWh, imp 4 kWh, exp 6 kWh => self 4, cons 8 => 50% autarky
+      Push_Day (T1, 100_000.0, 10_000.0, 50_000.0, 4_000.0, 40_000.0, 6_000.0,
+                4200.0, 2500.0, 224.0, 236.0, 49.91, 50.09);
+      --  Day 2 (2025-12-20): yield 5 kWh, imp 5 kWh, exp 1 kWh => self 4, cons 9
+      Push_Day (T2, 110_000.0, 5_000.0, 54_000.0, 5_000.0, 46_000.0, 1_000.0,
+                3100.0, 3200.0, 221.5, 239.0, 49.85, 50.14);
+      --  Day 3 (2026-01-10): yield 2 kWh, imp 8 kWh, exp 0 kWh => self 2, cons 10
+      Push_Day (T3, 115_000.0, 2_000.0, 59_000.0, 8_000.0, 47_000.0, 0.0,
+                1800.0, 2000.0, 225.0, 235.0, 49.92, 50.08);
+
+      --  Evict old raw samples via FIFO overflow AND retention pruning
+      Monitor.Database.Enforce_Max_Samples (W, Max_Samples => 1);
+      Monitor.Database.Prune_Old_Data (W, Monitor.Time.Now_Ms);
+      Monitor.Database.Close_Writer (W);
+
+      declare
+         S : constant DB_Stats := Monitor.Database.Get_DB_Stats (Tmp_DB);
+      begin
+         Assert (S.Inverter_Rows = 0 and then S.KSEM_Rows = 0,
+                 "Rollup test pruned all raw sample rows");
+         Assert (S.Hourly_Rows = 6 and then S.Daily_Rows = 3,
+                 "Permanent hourly (6) and daily (3) rollups survived eviction");
+      end;
+
+      declare
+         Day_R : constant Ada_JSON.Read_Result := Ada_JSON.Read
+           (To_String (Monitor.Database.Query_Energy_Summary_JSON (Tmp_DB, 30, "day")));
+         Mon_R : constant Ada_JSON.Read_Result := Ada_JSON.Read
+           (To_String (Monitor.Database.Query_Energy_Summary_JSON (Tmp_DB, 12, "month")));
+         Yr_R  : constant Ada_JSON.Read_Result := Ada_JSON.Read
+           (To_String (Monitor.Database.Query_Energy_Summary_JSON (Tmp_DB, 10, "year")));
+         Hr_R  : constant Ada_JSON.Read_Result := Ada_JSON.Read
+           (To_String (Monitor.Database.Query_Energy_Summary_JSON (Tmp_DB, 24, "hour")));
+         H_CSV : constant String := To_String
+           (Monitor.Database.Export_CSV (Tmp_DB, Monitor.Database.Table_Hourly, 0, T3 + Hr * 2));
+         D_CSV : constant String := To_String
+           (Monitor.Database.Export_CSV (Tmp_DB, Monitor.Database.Table_Daily, 0, T3 + Hr * 2));
+      begin
+         Assert (Day_R.Success and then Mon_R.Success and then Yr_R.Success and then Hr_R.Success,
+                 "Energy summary JSON parses for day/month/year/hour");
+
+         --  Lifetime totals survived raw eviction
+         declare
+            Tot : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Day_R.Value, "totals");
+            PT  : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Day_R.Value, "period_totals");
+            Ds  : constant Ada_JSON.JSON_Array := Ada_JSON.Get (Day_R.Value, "days");
+            D0  : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Ds, 1);
+         begin
+            Assert (abs (Long_Float'(Ada_JSON.Get (Tot, "yield_kwh")) - 117.0) < 0.01
+                    and then abs (Long_Float'(Ada_JSON.Get (Tot, "import_kwh")) - 67.0) < 0.01
+                    and then abs (Long_Float'(Ada_JSON.Get (Tot, "export_kwh")) - 47.0) < 0.01,
+                    "Lifetime totals preserved from daily_summary after raw eviction");
+            Assert (Ada_JSON.Length (Ds) = 3, "Day summary returns 3 preserved days");
+            Assert (String'(Ada_JSON.Get (D0, "date")) = "2025-11-15"
+                    and then abs (Long_Float'(Ada_JSON.Get (D0, "yield_kwh")) - 10.0) < 0.001
+                    and then abs (Long_Float'(Ada_JSON.Get (D0, "autarky_pct")) - 50.0) < 0.1
+                    and then abs (Long_Float'(Ada_JSON.Get (D0, "self_consumption_pct")) - 40.0) < 0.1,
+                    "Day 1 rollup preserves exact yield, autarky (50%), self-cons (40%)");
+            Assert (abs (Long_Float'(Ada_JSON.Get (PT, "peak_pv_w")) - 4200.0) < 0.5
+                    and then abs (Long_Float'(Ada_JSON.Get (PT, "peak_load_w")) - 4700.0) < 0.5
+                    and then abs (Long_Float'(Ada_JSON.Get (PT, "voltage_min_v")) - 221.5) < 0.1
+                    and then abs (Long_Float'(Ada_JSON.Get (PT, "voltage_max_v")) - 239.0) < 0.1
+                    and then abs (Long_Float'(Ada_JSON.Get (PT, "freq_min_hz")) - 49.85) < 0.001
+                    and then abs (Long_Float'(Ada_JSON.Get (PT, "freq_max_hz")) - 50.14) < 0.001,
+                    "Period totals preserve peak PV/load and min/max voltage/frequency");
+         end;
+
+         --  Monthly summary (3 months: 2025-11, 2025-12, 2026-01)
+         declare
+            Ms : constant Ada_JSON.JSON_Array := Ada_JSON.Get (Mon_R.Value, "days");
+         begin
+            Assert (String'(Ada_JSON.Get (Mon_R.Value, "granularity")) = "month"
+                    and then Ada_JSON.Length (Ms) = 3,
+                    "Month summary returns 3 monthly buckets");
+         end;
+
+         --  Yearly summary (2 years: 2025 = 15 kWh, 2026 = 2 kWh)
+         declare
+            Ys : constant Ada_JSON.JSON_Array := Ada_JSON.Get (Yr_R.Value, "days");
+            Y0 : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Ys, 1);
+            Y1 : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Ys, 2);
+         begin
+            Assert (Ada_JSON.Length (Ys) = 2
+                    and then String'(Ada_JSON.Get (Y0, "date")) = "2025"
+                    and then abs (Long_Float'(Ada_JSON.Get (Y0, "yield_kwh")) - 15.0) < 0.001
+                    and then String'(Ada_JSON.Get (Y1, "date")) = "2026"
+                    and then abs (Long_Float'(Ada_JSON.Get (Y1, "yield_kwh")) - 2.0) < 0.001,
+                    "Year summary aggregates 2025 (15 kWh) and 2026 (2 kWh)");
+         end;
+
+         --  Hourly summary (6 buckets)
+         Assert (Ada_JSON.Length (Ada_JSON.JSON_Array'(Ada_JSON.Get (Hr_R.Value, "days"))) = 6,
+                 "Hour summary returns 6 hourly buckets");
+
+         --  CSV exports for rollups
+         Assert (Contains (H_CSV, "hour_key,hour_ts_ms,yield_wh")
+                 and then Contains (H_CSV, "2025-11-15"),
+                 "Hourly rollup CSV export contains header and rows");
+         Assert (Contains (D_CSV, "day_key,day_ts_ms,yield_wh")
+                 and then Contains (D_CSV, "2026-01-10"),
+                 "Daily rollup CSV export contains header and rows");
+      end;
+      Cleanup_DB;
+
+      --  Verify automatic v3 -> v4 backfill from existing raw samples
+      declare
+         Raw_DB : Ada_Sqlite_Thin.DB_Descriptor := null;
+      begin
+         Ada_Sqlite_Thin.Open (Raw_DB, Tmp_DB, Busy_Timeout => 5000);
+         Ada_Sqlite_Thin.Exec (Raw_DB,
+           "CREATE TABLE devices (role TEXT PRIMARY KEY,host TEXT,port INTEGER,unit_id INTEGER," &
+           "manufacturer TEXT,model TEXT,serial TEXT,firmware TEXT,models_csv TEXT,updated_ms INTEGER);");
+         Ada_Sqlite_Thin.Exec (Raw_DB,
+           "CREATE TABLE inverter_samples (id INTEGER PRIMARY KEY,ts_ms INTEGER NOT NULL," &
+           "ac_power_w REAL,ac_voltage_l1 REAL,ac_voltage_l2 REAL,ac_voltage_l3 REAL," &
+           "ac_current_a REAL,ac_freq_hz REAL,ac_va REAL,ac_var REAL,ac_pf REAL,ac_energy_wh REAL," &
+           "dc_power_w REAL,dc_voltage_v REAL,dc_current_a REAL,cabinet_temp_c REAL," &
+           "heatsink_temp_c REAL,op_state INTEGER,bat_soc_pct REAL,bat_power_w REAL," &
+           "bat_voltage_v REAL,bat_current_a REAL,bat_soh_pct REAL,bat_cycles INTEGER," &
+           "bat_cell_v_min REAL,bat_cell_v_max REAL,bat_status INTEGER,bat_alarm INTEGER,rtt_ms REAL);");
+         Ada_Sqlite_Thin.Exec (Raw_DB,
+           "CREATE TABLE mppt_samples (sample_id INTEGER NOT NULL,ts_ms INTEGER NOT NULL," &
+           "string_id INTEGER NOT NULL,voltage_v REAL,current_a REAL,power_w REAL,state INTEGER," &
+           "PRIMARY KEY (sample_id, string_id)) WITHOUT ROWID;");
+         Ada_Sqlite_Thin.Exec (Raw_DB,
+           "CREATE TABLE ksem_samples (id INTEGER PRIMARY KEY,ts_ms INTEGER NOT NULL," &
+           "total_power_w REAL,voltage_ln_v REAL,voltage_ll_v REAL,total_current_a REAL," &
+           "freq_hz REAL,total_va REAL,total_var REAL,total_pf REAL,total_exp_wh REAL," &
+           "total_imp_wh REAL,l1_power_w REAL,l2_power_w REAL,l3_power_w REAL,l1_voltage_v REAL," &
+           "l2_voltage_v REAL,l3_voltage_v REAL,l1_current_a REAL,l2_current_a REAL," &
+           "l3_current_a REAL,l1_pf REAL,l2_pf REAL,l3_pf REAL,rtt_ms REAL);");
+         Ada_Sqlite_Thin.Exec (Raw_DB,
+           "INSERT INTO inverter_samples (ts_ms,ac_power_w,dc_power_w,ac_energy_wh) VALUES " &
+           "(1766232000000,1000,1100,200000),(1766235600000,2000,2500,203500);");
+         Ada_Sqlite_Thin.Exec (Raw_DB,
+           "INSERT INTO ksem_samples (ts_ms,total_power_w,freq_hz,total_imp_wh,total_exp_wh," &
+           "l1_voltage_v,l2_voltage_v,l3_voltage_v) VALUES " &
+           "(1766232000000,500,49.95,10000,20000,228.0,229.0,230.0)," &
+           "(1766235600000,1200,50.06,11500,22000,231.0,232.0,234.0);");
+         Ada_Sqlite_Thin.Exec (Raw_DB, "PRAGMA user_version = 3;");
+         Ada_Sqlite_Thin.Close (Raw_DB);
+
+         Monitor.Database.Initialize_Schema (Tmp_DB);
+         declare
+            S   : constant DB_Stats := Monitor.Database.Get_DB_Stats (Tmp_DB);
+            Res : constant Ada_JSON.Read_Result := Ada_JSON.Read
+              (To_String (Monitor.Database.Query_Energy_Summary_JSON (Tmp_DB, 30, "day")));
+            Ds  : constant Ada_JSON.JSON_Array := Ada_JSON.Get (Res.Value, "days");
+            D0  : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Ds, 1);
+         begin
+            Assert (S.Hourly_Rows = 2 and then S.Daily_Rows = 1,
+                    "v3->v4 migration backfilled 2 hourly and 1 daily rollup rows");
+            Assert (abs (Long_Float'(Ada_JSON.Get (D0, "yield_kwh")) - 3.5) < 0.001
+                    and then abs (Long_Float'(Ada_JSON.Get (D0, "import_kwh")) - 1.5) < 0.001
+                    and then abs (Long_Float'(Ada_JSON.Get (D0, "export_kwh")) - 2.0) < 0.001
+                    and then abs (Long_Float'(Ada_JSON.Get (D0, "peak_pv_w")) - 2500.0) < 0.5
+                    and then abs (Long_Float'(Ada_JSON.Get (D0, "peak_load_w")) - 3200.0) < 0.5
+                    and then abs (Long_Float'(Ada_JSON.Get (D0, "voltage_min_v")) - 228.0) < 0.1
+                    and then abs (Long_Float'(Ada_JSON.Get (D0, "voltage_max_v")) - 234.0) < 0.1,
+                    "v3->v4 backfill preserves energy deltas, peaks, and voltage bounds");
+         end;
+      end;
+      Cleanup_DB;
+   end Test_Long_Term_Rollups;
+
 begin
    Put_Line ("=== kostal_monitor Integration Tests ===");
    Test_Time_Clock;
    Test_Database;
    Test_Database_Overflow;
    Test_Clock_Jump_And_Migration;
+   Test_Long_Term_Rollups;
    Test_Event_Recorder;
    Test_PT1_Filter;
    Test_Grid_Quality;
