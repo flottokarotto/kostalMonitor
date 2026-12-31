@@ -447,7 +447,8 @@ package body Monitor.Modbus_Kostal is
       Ctx      : MM.Master_Context;
       Info     : Discovery_Info;
       Stats    : Poller_Stats;
-      Backoff  : Natural := 1000;
+      Backoff           : Natural := 1000;
+      Consec_Poll_Fails : Natural := 0;
       Next_At  : Ada.Real_Time.Time;
       Win_T0         : Integer_64 := 0;
       Win_Cnt        : Natural := 0;
@@ -501,6 +502,9 @@ package body Monitor.Modbus_Kostal is
          begin
             Connect (Conn, Host, Port, 3.0, St);
             if St /= Success then
+               Monitor.Events.Notify_Connection
+                 (Ev_Rec, False, Monitor.Time.Now_Ms, Monitor.Time.Monotonic_Ms, Ev_Buf, Ev_Cnt);
+               Push_Emitted;
                Stats.Connected   := False;
                Stats.Error_Count := Stats.Error_Count + 1;
                Stats.Last_Error  := To_Unbounded_String ("Connect failed: " & St'Image);
@@ -515,6 +519,9 @@ package body Monitor.Modbus_Kostal is
 
                if not Discover (Ctx, Host, Port, Unit, Info, St) then
                   Disconnect (Conn);
+                  Monitor.Events.Notify_Connection
+                    (Ev_Rec, False, Monitor.Time.Now_Ms, Monitor.Time.Monotonic_Ms, Ev_Buf, Ev_Cnt);
+                  Push_Emitted;
                   Stats.Connected   := False;
                   Stats.Error_Count := Stats.Error_Count + 1;
                   Stats.Last_Error  := To_Unbounded_String ("Discover failed: " & St'Image);
@@ -522,8 +529,7 @@ package body Monitor.Modbus_Kostal is
                   Wait_Or_Shutdown (Backoff);
                   Backoff := Natural'Min (Backoff * 2, 15_000);
                else
-                  Backoff         := 1000;
-                  Stats.Connected := True;
+                  Stats.Connected  := True;
                   Stats.Last_Error := Null_Unbounded_String;
                   Monitor.State.Live_State.Set_Inverter_Meta (Info.Meta);
                   Monitor.State.Live_State.Set_Inverter_Stats (Stats);
@@ -545,7 +551,9 @@ package body Monitor.Modbus_Kostal is
                         Persist  : Boolean;
                      begin
                         if Poll_Once (Ctx, Unit, Info, S, St) then
-                           Now_M := Monitor.Time.Monotonic_Ms;
+                           Consec_Poll_Fails  := 0;
+                           Backoff            := 1000;
+                           Now_M              := Monitor.Time.Monotonic_Ms;
                            Stats.Total_Polls  := Stats.Total_Polls + 1;
                            Stats.Last_Poll_Ms := S.Ts_Ms;
                            Stats.Last_RTT_Ms  := S.RTT_Ms;
@@ -596,15 +604,24 @@ package body Monitor.Modbus_Kostal is
                            Monitor.State.Live_State.Push_Inverter (Filtered, Persist => Persist);
                            Monitor.State.Live_State.Set_Inverter_Stats (Stats);
                         else
-                           Monitor.Events.Notify_Connection
-                             (Ev_Rec, False, Monitor.Time.Now_Ms, Monitor.Time.Monotonic_Ms,
-                              Ev_Buf, Ev_Cnt);
-                           Push_Emitted;
-                           Stats.Connected   := False;
+                           Consec_Poll_Fails := Consec_Poll_Fails + 1;
                            Stats.Error_Count := Stats.Error_Count + 1;
                            Stats.Last_Error  := To_Unbounded_String ("Poll failed: " & St'Image);
-                           Monitor.State.Live_State.Set_Inverter_Stats (Stats);
                            Disconnect (Conn);
+                           if Consec_Poll_Fails >= 2 then
+                              Monitor.Events.Notify_Connection
+                                (Ev_Rec, False, Monitor.Time.Now_Ms, Monitor.Time.Monotonic_Ms,
+                                 Ev_Buf, Ev_Cnt);
+                              Push_Emitted;
+                              Stats.Connected := False;
+                              Monitor.State.Live_State.Set_Inverter_Stats (Stats);
+                              Wait_Or_Shutdown (Backoff);
+                              Backoff := Natural'Min (Backoff * 2, 15_000);
+                           else
+                              --  First poll failure (e.g. stale socket after VM sleep): try an
+                              --  immediate silent reconnect before raising device_offline.
+                              Monitor.State.Live_State.Set_Inverter_Stats (Stats);
+                           end if;
                            exit;
                         end if;
                      end;
@@ -632,6 +649,9 @@ package body Monitor.Modbus_Kostal is
          exception
             when E : others =>
                Disconnect (Conn);
+               Monitor.Events.Notify_Connection
+                 (Ev_Rec, False, Monitor.Time.Now_Ms, Monitor.Time.Monotonic_Ms, Ev_Buf, Ev_Cnt);
+               Push_Emitted;
                Stats.Connected   := False;
                Stats.Error_Count := Stats.Error_Count + 1;
                Stats.Last_Error  := To_Unbounded_String (Ada.Exceptions.Exception_Message (E));
