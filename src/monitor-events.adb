@@ -448,6 +448,74 @@ package body Monitor.Events is
                       R.Cfg.Freq_Low_Hz, R.Cfg.Freq_Low_Hz + 0.03, F_Low_Crit,
                       R.Post_Points, Emitted, Count);
       end if;
+
+      --  Demo waveform recorder on raw L1-N voltage (captures pre/during/post samples)
+      if Raw.L1.Voltage_V > 1.0 then
+         declare
+            Cap_During : constant Positive :=
+              (if R.Post_Points < Max_Trace_Points then Max_Trace_Points - R.Post_Points else 1);
+         begin
+            case R.Demo.State is
+               when Idle =>
+                  if R.Demo_Remaining > 0 then
+                     Load_Pre_Into_Trace (R.Demo);
+                     Append_Trace (R.Demo, Raw.Ts_Ms, Raw.L1.Voltage_V, Cap_During);
+                     R.Demo.Start_M := Now_M;
+                     R.Demo.State   := Active;
+                     R.Demo.Ev :=
+                       (Event_UID     => Make_UID ("demo", Raw.Ts_Ms, R.Next_Seq),
+                        Start_Ts_Ms   => Raw.Ts_Ms,
+                        End_Ts_Ms     => 0,
+                        Duration_Ms   => 0,
+                        Source        => To_Unbounded_String ("ksem"),
+                        Event_Type    => To_Unbounded_String ("demo_capture"),
+                        Channel       => To_Unbounded_String ("L1"),
+                        Severity      => To_Unbounded_String ("warning"),
+                        Threshold     => 230.0,
+                        Trigger_Value => Raw.L1.Voltage_V,
+                        Peak_Value    => Raw.L1.Voltage_V,
+                        Peak_Ts_Ms    => Raw.Ts_Ms,
+                        Unit          => To_Unbounded_String ("V"),
+                        Active        => True,
+                        Trace_JSON    => Null_Unbounded_String);
+                     R.Demo_Remaining := R.Demo_Remaining - 1;
+                     Emit_One (Emitted, Count, R.Demo.Ev);
+                  end if;
+
+               when Active =>
+                  Append_Trace (R.Demo, Raw.Ts_Ms, Raw.L1.Voltage_V, Cap_During);
+                  if Raw.L1.Voltage_V > R.Demo.Ev.Peak_Value then
+                     R.Demo.Ev.Peak_Value := Raw.L1.Voltage_V;
+                     R.Demo.Ev.Peak_Ts_Ms := Raw.Ts_Ms;
+                  end if;
+                  if R.Demo_Remaining > 0 then
+                     R.Demo_Remaining := R.Demo_Remaining - 1;
+                  end if;
+                  if R.Demo_Remaining = 0 then
+                     R.Demo.Ev.End_Ts_Ms   := Raw.Ts_Ms;
+                     R.Demo.Ev.Duration_Ms := Interfaces.Integer_64'Max (0, Now_M - R.Demo.Start_M);
+                     R.Demo.Ev.Active      := False;
+                     R.Demo.Ev.Trace_JSON  := Null_Unbounded_String;
+                     Emit_One (Emitted, Count, R.Demo.Ev);
+                     R.Demo.Post_Remaining := R.Post_Points;
+                     R.Demo.State          := Post_Trigger;
+                  end if;
+
+               when Post_Trigger =>
+                  Append_Trace (R.Demo, Raw.Ts_Ms, Raw.L1.Voltage_V, Max_Trace_Points);
+                  if R.Demo.Post_Remaining > 1 then
+                     R.Demo.Post_Remaining := R.Demo.Post_Remaining - 1;
+                  else
+                     R.Demo.Ev.Trace_JSON := Serialize_Trace (R.Demo.Trace, R.Demo.Trace_Len);
+                     Emit_One (Emitted, Count, R.Demo.Ev);
+                     R.Demo.State          := Idle;
+                     R.Demo.Trace_Len      := 0;
+                     R.Demo.Post_Remaining := 0;
+                  end if;
+            end case;
+            Push_Pre (R.Demo, Raw.Ts_Ms, Raw.L1.Voltage_V);
+         end;
+      end if;
    end Process_KSEM;
 
    ----------------------
@@ -603,6 +671,7 @@ package body Monitor.Events is
       Flush_Analog (R.Unbal, Now_Ts, Now_M, Emitted, Count);
       Flush_Analog (R.OF_Grid, Now_Ts, Now_M, Emitted, Count);
       Flush_Analog (R.UF_Grid, Now_Ts, Now_M, Emitted, Count);
+      Flush_Analog (R.Demo, Now_Ts, Now_M, Emitted, Count);
       Flush_Discrete (R.Offline, Now_Ts, Now_M, Emitted, Count);
    end Flush_All;
 
@@ -646,9 +715,84 @@ package body Monitor.Events is
       if R.Unbal.State = Active then N := N + 1; end if;
       if R.OF_Grid.State = Active then N := N + 1; end if;
       if R.UF_Grid.State = Active then N := N + 1; end if;
+      if R.Demo.State = Active then N := N + 1; end if;
       if R.Offline.Active then N := N + 1; end if;
       return N;
    end Active_Count;
+
+   ------------------
+   -- Trigger_Demo --
+   ------------------
+
+   procedure Trigger_Demo
+     (R              : in out KSEM_Recorder;
+      Duration_Ticks : Positive := 10)
+   is
+   begin
+      if R.Demo.State = Idle and then R.Demo_Remaining = 0 then
+         R.Demo_Remaining := Duration_Ticks;
+      end if;
+   end Trigger_Demo;
+
+   -------------------------------
+   -- Make_Synthetic_Demo_Event --
+   -------------------------------
+
+   function Make_Synthetic_Demo_Event
+     (Now_Ts : Monitor.Time.Timestamp_Ms) return Event_Record
+   is
+      Trace : Trace_Array := [others => <>];
+      Start : constant Monitor.Time.Timestamp_Ms := Now_Ts - 2_000;
+      Base  : constant Monitor.Time.Timestamp_Ms := Now_Ts - 5_000;
+      V     : Float;
+      Peak  : Float := 230.0;
+      Pk_Ts : Monitor.Time.Timestamp_Ms := Start;
+      Ts    : Monitor.Time.Timestamp_Ms;
+   begin
+      for I in 1 .. 40 loop
+         Ts := Base + Interfaces.Integer_64 (I - 1) * 200;
+         if I <= 15 then
+            V := 230.0 + Float ((I mod 3) - 1) * 0.25;
+         elsif I <= 25 then
+            case I is
+               when 16 => V := 238.4;
+               when 17 => V := 248.9;
+               when 18 => V := 254.2;
+               when 19 => V := 255.8;
+               when 20 => V := 254.7;
+               when 21 => V := 253.9;
+               when 22 => V := 251.5;
+               when 23 => V := 245.2;
+               when 24 => V := 236.8;
+               when others => V := 231.4;
+            end case;
+         else
+            V := 230.0 + Float ((I mod 3) - 1) * 0.2;
+         end if;
+         Trace (I) := (Ts_Ms => Ts, Value => V);
+         if V > Peak then
+            Peak  := V;
+            Pk_Ts := Ts;
+         end if;
+      end loop;
+
+      return
+        (Event_UID     => To_Unbounded_String ("demo-synth-" & Trim_I64 (Now_Ts)),
+         Start_Ts_Ms   => Start,
+         End_Ts_Ms     => Now_Ts,
+         Duration_Ms   => 2_000,
+         Source        => To_Unbounded_String ("ksem"),
+         Event_Type    => To_Unbounded_String ("demo_capture"),
+         Channel       => To_Unbounded_String ("L1"),
+         Severity      => To_Unbounded_String ("warning"),
+         Threshold     => 230.0,
+         Trigger_Value => 238.4,
+         Peak_Value    => Peak,
+         Peak_Ts_Ms    => Pk_Ts,
+         Unit          => To_Unbounded_String ("V"),
+         Active        => False,
+         Trace_JSON    => Serialize_Trace (Trace, 40));
+   end Make_Synthetic_Demo_Event;
 
    function Active_Count (R : Inverter_Recorder) return Natural is
       N : Natural := 0;

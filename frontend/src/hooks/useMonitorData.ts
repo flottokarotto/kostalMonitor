@@ -204,6 +204,11 @@ export function useMonitorData(
         } else if (msg.type === 'event') {
           if (activeTabRef.current === 'events') {
             void fetchEventsList();
+            window.setTimeout(() => {
+              if (!closed && activeTabRef.current === 'events') {
+                void fetchEventsList();
+              }
+            }, 700);
           }
         }
       };

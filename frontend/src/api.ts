@@ -428,6 +428,20 @@ async function fetchJSON<T>(url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+export interface DemoEventResponse {
+  status: string;
+  mode: 'live' | 'synthetic' | string;
+  duration_ms: number;
+}
+
+async function postJSON<T>(url: string): Promise<T> {
+  const res = await fetch(url, { method: 'POST', cache: 'no-store' });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} (${url})`);
+  }
+  return (await res.json()) as T;
+}
+
 export const api = {
   live: () => fetchJSON<LiveSnapshot>('/api/live'),
   history: (fromMs: number, toMs: number, buckets = 400) =>
@@ -450,6 +464,7 @@ export const api = {
     return fetchJSON<EventsResponse>(`/api/events?${q.toString()}`);
   },
   eventTrace: (id: number) => fetchJSON<EventTraceResponse>(`/api/events/trace?id=${id}`),
+  triggerDemoEvent: () => postJSON<DemoEventResponse>('/api/events/demo'),
   status: () => fetchJSON<SystemStatusResponse>('/api/status'),
   exportCsvUrl: (table: 'inverter' | 'ksem' | 'mppt' | 'events', fromMs: number, toMs: number) =>
     `/api/export.csv?table=${table}&from=${Math.floor(fromMs)}&to=${Math.floor(toMs)}`,

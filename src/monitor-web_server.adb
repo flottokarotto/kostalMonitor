@@ -18,6 +18,7 @@ with AWS.Status;
 with Interfaces; use Interfaces;
 
 with Monitor.Database;
+with Monitor.Events;
 with Monitor.JSON;
 with Monitor.State;
 with Monitor.Time;
@@ -104,7 +105,7 @@ package body Monitor.Web_Server is
    procedure Add_CORS (R : in out AWS.Response.Data) is
    begin
       AWS.Response.Set.Add_Header (R, "Access-Control-Allow-Origin", "*");
-      AWS.Response.Set.Add_Header (R, "Access-Control-Allow-Methods", "GET, OPTIONS");
+      AWS.Response.Set.Add_Header (R, "Access-Control-Allow-Methods", "GET, POST, OPTIONS");
       AWS.Response.Set.Add_Header (R, "Access-Control-Allow-Headers", "Content-Type");
    end Add_CORS;
 
@@ -279,6 +280,25 @@ package body Monitor.Web_Server is
             end if;
             return JSON_Response
               (Monitor.Database.Query_Event_Trace_JSON (DB_Path, Ev_Id));
+         end;
+
+      elsif URI = "/api/events/demo" and then Method = "POST" then
+         declare
+            Snap : constant Monitor.Types.Live_Snapshot :=
+              Monitor.State.Live_State.Get_Snapshot;
+         begin
+            if Snap.KSEM_Stats.Connected and then Snap.KSEM.Valid then
+               Monitor.State.Live_State.Request_Demo_Event;
+               return JSON_Response
+                 (To_Unbounded_String
+                    ("{""status"":""recording"",""mode"":""live"",""duration_ms"":5000}"));
+            else
+               Monitor.State.Live_State.Push_Event
+                 (Monitor.Events.Make_Synthetic_Demo_Event (Now));
+               return JSON_Response
+                 (To_Unbounded_String
+                    ("{""status"":""recorded"",""mode"":""synthetic"",""duration_ms"":2000}"));
+            end if;
          end;
 
       elsif URI = "/api/status" then

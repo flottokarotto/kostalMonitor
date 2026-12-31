@@ -44,6 +44,10 @@ package Monitor.State is
       procedure Push_Event (Ev : Event_Record);
       procedure Set_Active_Event_Count (Is_KSEM : Boolean; Count : Natural);
 
+      --  Demo waveform capture handshake between web server and KSEM poller
+      procedure Request_Demo_Event;
+      procedure Consume_Demo_Event (Triggered : out Boolean);
+
       --  Poller status updates
       procedure Set_Inverter_Stats (Stats : Poller_Stats);
       procedure Set_KSEM_Stats (Stats : Poller_Stats);
@@ -122,6 +126,7 @@ package Monitor.State is
       WS_Ev_Count  : Natural := 0;
       Active_Inv_Events  : Natural := 0;
       Active_KSEM_Events : Natural := 0;
+      Demo_Pending       : Boolean := False;
    end Live_State;
 
 end Monitor.State;

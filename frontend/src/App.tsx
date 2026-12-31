@@ -82,6 +82,7 @@ export function App() {
               events={data.events}
               status={data.status}
               rangeWindow={data.rangeWindow}
+              onRefresh={data.refreshNow}
             />
           )}
           {activeTab === 'system' && (

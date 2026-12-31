@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
   AlertTriangle,
   Download,
   ListChecks,
+  Radio,
   ShieldAlert,
 } from 'lucide-react';
 import {
@@ -31,6 +32,7 @@ interface EventsTabProps {
   events: EventsResponse | null;
   status: SystemStatusResponse | null;
   rangeWindow: { from: number; to: number };
+  onRefresh: () => void;
 }
 
 function eventTypeLabel(type: string, t: Translations): string {
@@ -44,6 +46,7 @@ function eventTypeLabel(type: string, t: Translations): string {
     case 'inverter_fault': return t.evTypeInverterFault;
     case 'battery_alarm': return t.evTypeBatteryAlarm;
     case 'device_offline': return t.evTypeDeviceOffline;
+    case 'demo_capture': return t.evTypeDemoCapture;
     default: return type;
   }
 }
@@ -62,19 +65,46 @@ function fmtVal(val: number | null, unit: string): string {
   return unit ? `${val.toFixed(dec)} ${unit}` : val.toFixed(0);
 }
 
-export function EventsTab({ events, status, rangeWindow }: EventsTabProps) {
+export function EventsTab({ events, status, rangeWindow, onRefresh }: EventsTabProps) {
   const { lang, t } = useI18n();
   const [severityFilter, setSeverityFilter] = useState<'all' | 'warning' | 'critical'>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'ksem' | 'inverter'>('all');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [trace, setTrace] = useState<EventTraceResponse | null>(null);
   const [traceLoading, setTraceLoading] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const awaitingDemoRef = useRef<number | null>(null);
+  const demoTimersRef = useRef<number[]>([]);
 
   const items: EventItem[] = (events?.events ?? []).filter((ev) => {
     if (severityFilter !== 'all' && ev.severity !== severityFilter) return false;
     if (sourceFilter !== 'all' && ev.source !== sourceFilter) return false;
     return true;
   });
+
+  const selectedEvent = (events?.events ?? []).find((ev) => ev.id === selectedId) ?? null;
+  const selectedHasTrace = selectedEvent?.has_trace ?? false;
+
+  useEffect(() => {
+    return () => {
+      for (const id of demoTimersRef.current) window.clearTimeout(id);
+      demoTimersRef.current = [];
+    };
+  }, []);
+
+  useEffect(() => {
+    const startedAt = awaitingDemoRef.current;
+    if (startedAt === null || !events) return;
+    const match = events.events.find(
+      (ev) => ev.event_type === 'demo_capture' && ev.start_ts_ms >= startedAt - 5000
+    );
+    if (match) {
+      setSelectedId(match.id);
+      if (match.has_trace) {
+        awaitingDemoRef.current = null;
+      }
+    }
+  }, [events]);
 
   useEffect(() => {
     if (selectedId === null) {
@@ -100,7 +130,28 @@ export function EventsTab({ events, status, rangeWindow }: EventsTabProps) {
     return () => {
       cancelled = true;
     };
-  }, [selectedId]);
+  }, [selectedId, selectedHasTrace]);
+
+  const handleTriggerDemo = async () => {
+    if (demoBusy) return;
+    setDemoBusy(true);
+    for (const id of demoTimersRef.current) window.clearTimeout(id);
+    demoTimersRef.current = [];
+    awaitingDemoRef.current = Date.now();
+    try {
+      const res = await api.triggerDemoEvent();
+      const delays = res.mode === 'live' ? [1200, 3500, 6200] : [600, 1400];
+      for (const ms of delays) {
+        demoTimersRef.current.push(window.setTimeout(() => onRefresh(), ms));
+      }
+      demoTimersRef.current.push(
+        window.setTimeout(() => setDemoBusy(false), res.mode === 'live' ? 5600 : 1200)
+      );
+    } catch {
+      awaitingDemoRef.current = null;
+      setDemoBusy(false);
+    }
+  };
 
   const thr = status?.config.event_thresholds;
   const exportFrom = Math.min(rangeWindow.from, events?.from_ms ?? rangeWindow.from);
@@ -171,13 +222,23 @@ export function EventsTab({ events, status, rangeWindow }: EventsTabProps) {
               <ShieldAlert size={16} color="#f59e0b" />
               {t.eventsThresholdsTitle}
             </h2>
-            <a
-              className="btn"
-              href={api.exportCsvUrl('events', exportFrom, exportTo)}
-              download
-            >
-              <Download size={14} /> {t.csvEvents}
-            </a>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={handleTriggerDemo}
+                disabled={demoBusy}
+              >
+                <Radio size={14} /> {demoBusy ? t.eventsDemoRecording : t.eventsDemoBtn}
+              </button>
+              <a
+                className="btn"
+                href={api.exportCsvUrl('events', exportFrom, exportTo)}
+                download
+              >
+                <Download size={14} /> {t.csvEvents}
+              </a>
+            </div>
           </div>
           <div className="kv-list">
             <div className="kv-item">

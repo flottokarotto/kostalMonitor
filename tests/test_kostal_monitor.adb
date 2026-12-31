@@ -883,6 +883,54 @@ procedure Test_Kostal_Monitor is
       end;
       Monitor.Database.Upsert_Events (W, Buf (1 .. Cnt));
 
+      --  5. Demo waveform capture (10 pre + trigger + 10 active + 15 post)
+      Monitor.Events.Trigger_Demo (KR, Duration_Ticks => 10);
+      declare
+         Saw_Demo_Open  : Boolean := False;
+         Saw_Demo_Trace : Boolean := False;
+         Demo_Len       : Natural := 0;
+      begin
+         for Step in 1 .. 35 loop
+            K.Ts_Ms        := Base_T + 3_000 + Integer_64 (Step) * 200;
+            K.L1.Voltage_V := 230.0 + Float (Step mod 5) * 0.2;
+            Monitor.Events.Process_KSEM (KR, K, 3_000 + Integer_64 (Step) * 200, Buf, Cnt);
+            for I in 1 .. Cnt loop
+               if To_String (Buf (I).Event_Type) = "demo_capture" then
+                  if Buf (I).Active then
+                     Saw_Demo_Open := True;
+                  elsif Length (Buf (I).Trace_JSON) > 10 then
+                     Saw_Demo_Trace := True;
+                     declare
+                        TR : constant Ada_JSON.Read_Result :=
+                          Ada_JSON.Read (Buf (I).Trace_JSON);
+                     begin
+                        if TR.Success then
+                           Demo_Len := Ada_JSON.Length (Ada_JSON.Get (TR.Value));
+                        end if;
+                     end;
+                  end if;
+               end if;
+            end loop;
+            if Cnt > 0 then
+               Monitor.Database.Upsert_Events (W, Buf (1 .. Cnt));
+            end if;
+         end loop;
+         --  Test_Event_Recorder initializes KR with Post_Points => 2, and ~12 pre-trigger
+         --  samples are buffered so far -> expect >= 20 points (12 pre + 10 active + 2 post = 24).
+         Assert (Saw_Demo_Open and then Saw_Demo_Trace and then Demo_Len >= 20,
+                 "Demo waveform capture emits pre/during/post trace (>= 20 pts, got"
+                 & Demo_Len'Image & ")");
+      end;
+
+      declare
+         Synth : constant Event_Record :=
+           Monitor.Events.Make_Synthetic_Demo_Event (Base_T + 20_000);
+      begin
+         Assert (To_String (Synth.Event_Type) = "demo_capture"
+                 and then Length (Synth.Trace_JSON) > 50,
+                 "Synthetic demo waveform fallback returns populated trace_json");
+      end;
+
       --  4. Inverter over-temp, fault & battery alarm
       Inv := (Ts_Ms          => Base_T + 3000,
               Cabinet_Temp_C => 75.0,

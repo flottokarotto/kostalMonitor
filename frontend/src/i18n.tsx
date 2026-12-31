@@ -212,6 +212,9 @@ export interface Translations {
   evTypeInverterFault: string;
   evTypeBatteryAlarm: string;
   evTypeDeviceOffline: string;
+  evTypeDemoCapture: string;
+  eventsDemoBtn: string;
+  eventsDemoRecording: string;
 
   // Grid Quality / EN 50160
   pqTitle: string;
@@ -457,6 +460,9 @@ const DE: Translations = {
   evTypeInverterFault: 'WR-Störung',
   evTypeBatteryAlarm: 'Batterie-Alarm',
   evTypeDeviceOffline: 'Gerät offline',
+  evTypeDemoCapture: 'Demo-Aufnahme',
+  eventsDemoBtn: 'Demo-Waveform',
+  eventsDemoRecording: 'Nehme auf (~5 s)...',
 
   pqTitle: 'Netzqualität & Netzdiagnose (EN 50160)',
   pqSub: '10-Minuten-RMS-Mittelwerte, 10-Sekunden-Frequenz, Lastsprung-Impedanz & Phasen-Schieflast',
@@ -701,6 +707,9 @@ const EN: Translations = {
   evTypeInverterFault: 'Inverter fault',
   evTypeBatteryAlarm: 'Battery alarm',
   evTypeDeviceOffline: 'Device offline',
+  evTypeDemoCapture: 'Demo capture',
+  eventsDemoBtn: 'Demo Waveform',
+  eventsDemoRecording: 'Recording (~5 s)...',
 
   pqTitle: 'Power Quality & Grid Diagnostics (EN 50160)',
   pqSub: '10-minute RMS averages, 10-second frequency, load-step impedance & phase asymmetry',

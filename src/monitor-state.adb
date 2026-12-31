@@ -312,6 +312,25 @@ package body Monitor.State is
          Shutdown := True;
       end Request_Shutdown;
 
+      ------------------------
+      -- Request_Demo_Event --
+      ------------------------
+
+      procedure Request_Demo_Event is
+      begin
+         Demo_Pending := True;
+      end Request_Demo_Event;
+
+      ------------------------
+      -- Consume_Demo_Event --
+      ------------------------
+
+      procedure Consume_Demo_Event (Triggered : out Boolean) is
+      begin
+         Triggered    := Demo_Pending;
+         Demo_Pending := False;
+      end Consume_Demo_Event;
+
       -----------------
       -- Is_Shutdown --
       -----------------

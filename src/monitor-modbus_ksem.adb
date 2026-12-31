@@ -404,6 +404,14 @@ package body Monitor.Modbus_KSEM is
                            end;
 
                            --  Event detection ALWAYS runs on the raw pre-PT1 sample
+                           declare
+                              Demo_Req : Boolean;
+                           begin
+                              Monitor.State.Live_State.Consume_Demo_Event (Demo_Req);
+                              if Demo_Req then
+                                 Monitor.Events.Trigger_Demo (Ev_Rec, Duration_Ticks => 10);
+                              end if;
+                           end;
                            Monitor.Events.Process_KSEM (Ev_Rec, S, Now_M, Ev_Buf, Ev_Cnt);
                            Push_Emitted;
 

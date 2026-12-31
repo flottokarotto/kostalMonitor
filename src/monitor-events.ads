@@ -75,6 +75,16 @@ package Monitor.Events is
    function Active_Count (R : KSEM_Recorder) return Natural;
    function Active_Count (R : Inverter_Recorder) return Natural;
 
+   --  Arm a one-shot live demo waveform capture on the next KSEM ticks
+   --  (15 pre-trigger + Duration_Ticks active + Post_Points post-trigger).
+   procedure Trigger_Demo
+     (R              : in out KSEM_Recorder;
+      Duration_Ticks : Positive := 10);
+
+   --  Fallback synthetic demo waveform event when KSEM is disabled/offline.
+   function Make_Synthetic_Demo_Event
+     (Now_Ts : Monitor.Time.Timestamp_Ms) return Event_Record;
+
 private
 
    type Trace_Point is record
@@ -117,10 +127,12 @@ private
       UV_L2       : Analog_Channel;
       UV_L3       : Analog_Channel;
       Unbal       : Analog_Channel;
-      OF_Grid     : Analog_Channel;
-      UF_Grid     : Analog_Channel;
-      Offline     : Discrete_Channel;
-      Was_Conn    : Boolean := False;
+      OF_Grid        : Analog_Channel;
+      UF_Grid        : Analog_Channel;
+      Demo           : Analog_Channel;
+      Demo_Remaining : Natural := 0;
+      Offline        : Discrete_Channel;
+      Was_Conn       : Boolean := False;
    end record;
 
    type Inverter_Recorder is record
