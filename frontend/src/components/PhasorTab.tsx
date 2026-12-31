@@ -12,6 +12,9 @@ export function PhasorTab({ live }: PhasorTabProps) {
   const k = live.ksem;
   const inv = live.inverter;
   const ksemActive = live.stats.ksem.enabled && live.ksem.valid;
+  const invOff = inv.op_state === 1;
+  const acIdle = invOff || Math.abs(inv.ac_power_w) < 10;
+  const dcBatOnly = !invOff && acIdle && inv.has_storage && inv.battery.power_w > 15;
 
   return (
     <>
@@ -65,7 +68,7 @@ export function PhasorTab({ live }: PhasorTabProps) {
         <div className="col-6">
           <PhasorDiagram
             title={t.phasorInvTitle}
-            subtitle={`${live.meta.inverter.model || 'PLENTICORE'} · ${inverterStateLabel(inv.op_state, lang)} · ${live.stats.inverter.effective_hz.toFixed(1)} Hz`}
+            subtitle={`${live.meta.inverter.model || 'PLENTICORE'} · ${inverterStateLabel(inv.op_state, lang)}${dcBatOnly ? ` · ${t.dcBatteryChargingOnly}` : ''} · ${live.stats.inverter.effective_hz.toFixed(1)} Hz`}
             connected={live.stats.inverter.connected}
             apparentVA={inv.ac_va}
             realW={inv.ac_power_w}
@@ -73,7 +76,8 @@ export function PhasorTab({ live }: PhasorTabProps) {
             powerFactor={inv.ac_pf}
             frequencyHz={ksemActive ? k.freq_hz : (inv.ac_freq_hz ?? 0)}
             showGridMetrics={!ksemActive}
-            inactive={inv.op_state === 1}
+            inactive={acIdle}
+            referenceMode="generator"
             phases={[
               { label: '1', voltageV: ksemActive ? k.l1.voltage_v : (inv.ac_voltage_l1_v ?? 0), currentA: inv.ac_current_l1_a },
               { label: '2', voltageV: ksemActive ? k.l2.voltage_v : (inv.ac_voltage_l2_v ?? 0), currentA: inv.ac_current_l2_a },

@@ -125,6 +125,7 @@ export interface Translations {
   heatsink: string;
   active: string;
   inactive: string;
+  dcBatteryChargingOnly: string;
   mpptPowerPerString: string;
   mpptVoltagePerString: string;
   acMeasurementsTitle: string;
@@ -395,6 +396,7 @@ const DE: Translations = {
   heatsink: 'Kühlkörper',
   active: 'Aktiv',
   inactive: 'Inaktiv',
+  dcBatteryChargingOnly: 'Nur DC-Batterieladung',
   mpptPowerPerString: 'MPPT-Leistung pro String',
   mpptVoltagePerString: 'MPPT-Spannung pro String',
   acMeasurementsTitle: 'AC-Messwerte & Energiezähler',
@@ -660,6 +662,7 @@ const EN: Translations = {
   heatsink: 'Heatsink',
   active: 'Active',
   inactive: 'Inactive',
+  dcBatteryChargingOnly: 'DC battery charging only',
   mpptPowerPerString: 'MPPT Power per String',
   mpptVoltagePerString: 'MPPT Voltage per String',
   acMeasurementsTitle: 'AC Measurements & Energy Counter',

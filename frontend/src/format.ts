@@ -54,13 +54,15 @@ export function fmtPowerFactor(
   reactiveVAR: number,
   maxCurrentA: number,
   indLabel: string,
-  capLabel: string
+  capLabel: string,
+  generatorRef = false
 ): string {
   const pf = effectivePowerFactor(reportedPf, realW, apparentVA, reactiveVAR, maxCurrentA);
   if (pf === null) return '—';
   const num = pf.toFixed(3);
   if (Math.abs(reactiveVAR) > 10 && pf < 0.998) {
-    return `${num} ${reactiveVAR > 0 ? indLabel : capLabel}`;
+    const effQ = generatorRef ? -reactiveVAR : reactiveVAR;
+    return `${num} ${effQ > 0 ? indLabel : capLabel}`;
   }
   return num;
 }

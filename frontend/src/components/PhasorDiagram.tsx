@@ -22,6 +22,7 @@ interface PhasorDiagramProps {
   frequencyHz: number;
   showGridMetrics?: boolean;
   inactive?: boolean;
+  referenceMode?: 'load' | 'generator';
   phases: [PhasorPhaseInput, PhasorPhaseInput, PhasorPhaseInput];
 }
 
@@ -72,12 +73,14 @@ export function PhasorDiagram({
   frequencyHz,
   showGridMetrics = true,
   inactive = false,
+  referenceMode = 'load',
   phases,
 }: PhasorDiagramProps) {
   const { t } = useI18n();
   const uid = useId().replace(/:/g, '');
   const vMarkerId = `ph-v-${uid}`;
   const iMarkerId = `ph-i-${uid}`;
+  const qSign = referenceMode === 'generator' ? -1 : 1;
 
   const cx = 160;
   const cy = 160;
@@ -111,9 +114,9 @@ export function PhasorDiagram({
 
     let phiDeg = 0;
     if (hasPQ) {
-      phiDeg = (Math.atan2(p.reactiveVAR!, p.powerW!) * 180) / Math.PI;
+      phiDeg = (Math.atan2(qSign * p.reactiveVAR!, p.powerW!) * 180) / Math.PI;
     } else if (Math.abs(realW) > 0.1 || Math.abs(reactiveVAR) > 0.1) {
-      phiDeg = (Math.atan2(reactiveVAR, realW) * 180) / Math.PI;
+      phiDeg = (Math.atan2(qSign * reactiveVAR, realW) * 180) / Math.PI;
     }
 
     phiDeg = normalizeDeg(phiDeg);
@@ -314,7 +317,7 @@ export function PhasorDiagram({
           <div className="phasor-row"><span>{t.apparentPower}:</span><strong>{inactive ? '—' : fmtKVA(apparentVA)}</strong></div>
           <div className="phasor-row"><span>{t.realPower}:</span><strong>{inactive ? '—' : fmtKW(realW)}</strong></div>
           <div className="phasor-row"><span>{t.reactivePower}:</span><strong>{inactive ? '—' : fmtKVAR(reactiveVAR)}</strong></div>
-          <div className={`phasor-row${showGridMetrics ? '' : ' phasor-sep'}`}><span>{t.powerFactor}:</span><strong>{inactive ? '—' : fmtPowerFactor(powerFactor, realW, apparentVA, reactiveVAR, maxI, t.inductive, t.capacitive)}</strong></div>
+          <div className={`phasor-row${showGridMetrics ? '' : ' phasor-sep'}`}><span>{t.powerFactor}:</span><strong>{inactive ? '—' : fmtPowerFactor(powerFactor, realW, apparentVA, reactiveVAR, maxI, t.inductive, t.capacitive, referenceMode === 'generator')}</strong></div>
           {showGridMetrics && (
             <>
               <div className="phasor-row phasor-sep"><span>{t.frequency}:</span><strong>{frequencyHz.toFixed(2)} Hz</strong></div>
