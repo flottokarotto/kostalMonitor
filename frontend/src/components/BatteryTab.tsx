@@ -92,13 +92,13 @@ export function BatteryTab({ live, history, rangeMs }: BatteryTabProps) {
           </div>
           <div className="kv-list">
             <div className="kv-item"><div className="kv-label">{t.batteryPowerLabel}</div><div className="kv-val">{fmtPower(b.power_w)}</div></div>
-            <div className="kv-item"><div className="kv-label">{t.voltage}</div><div className="kv-val">{fmtNum(b.voltage_v, 1, 'V')}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.voltage}</div><div className="kv-val">{b.voltage_v > 0 ? fmtNum(b.voltage_v, 1, 'V') : '—'}</div></div>
             <div className="kv-item"><div className="kv-label">{t.current}</div><div className="kv-val">{fmtNum(b.current_a, 2, 'A')}</div></div>
-            <div className="kv-item"><div className="kv-label">{t.sohLabel}</div><div className="kv-val">{fmtNum(b.soh_pct, 1, '%')}</div></div>
-            <div className="kv-item"><div className="kv-label">{t.cyclesLabel}</div><div className="kv-val">{b.cycles}</div></div>
-            <div className="kv-item"><div className="kv-label">{t.cellVMin}</div><div className="kv-val">{fmtNum(b.cell_v_min, 3, 'V')}</div></div>
-            <div className="kv-item"><div className="kv-label">{t.cellVAvg}</div><div className="kv-val">{fmtNum(b.cell_v_avg, 3, 'V')}</div></div>
-            <div className="kv-item"><div className="kv-label">{t.cellVMax}</div><div className="kv-val">{fmtNum(b.cell_v_max, 3, 'V')}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.sohLabel}</div><div className="kv-val">{b.soh_pct > 0 ? fmtNum(b.soh_pct, 1, '%') : '—'}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.cyclesLabel}</div><div className="kv-val">{b.cycles > 0 ? b.cycles : '—'}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.cellVMin}</div><div className="kv-val">{b.cell_v_min > 0 ? fmtNum(b.cell_v_min, 3, 'V') : '—'}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.cellVAvg}</div><div className="kv-val">{b.cell_v_avg > 0 ? fmtNum(b.cell_v_avg, 3, 'V') : '—'}</div></div>
+            <div className="kv-item"><div className="kv-label">{t.cellVMax}</div><div className="kv-val">{b.cell_v_max > 0 ? fmtNum(b.cell_v_max, 3, 'V') : '—'}</div></div>
           </div>
         </div>
 
