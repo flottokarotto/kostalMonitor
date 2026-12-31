@@ -75,6 +75,13 @@ package Monitor.Types is
       Inv_Vendor_Evt_1 : Interfaces.Unsigned_32 := 0;  --  SunSpec Model 103 EvtVnd1
       MPPT_Events      : Interfaces.Unsigned_32 := 0;  --  SunSpec Model 160 Evt (global + strings)
       Bat_Events_1     : Interfaces.Unsigned_32 := 0;  --  SunSpec Model 802 Evt1
+      Has_Raw_Extrema  : Boolean := False;
+      Raw_Peak_PV_W    : Float   := 0.0;
+      Raw_Peak_AC_W    : Float   := 0.0;
+      Raw_V_Min_V      : Float   := 0.0;
+      Raw_V_Max_V      : Float   := 0.0;
+      Raw_F_Min_Hz     : Float   := 0.0;
+      Raw_F_Max_Hz     : Float   := 0.0;
       RTT_Ms           : Float := 0.0;
       Valid            : Boolean := False;
    end record;
@@ -104,6 +111,13 @@ package Monitor.Types is
       L2              : Phase_Reading;
       L3              : Phase_Reading;
       Meter_Events    : Interfaces.Unsigned_32 := 0;  --  SunSpec Model 203 Evt
+      Has_Raw_Extrema : Boolean := False;
+      Raw_Max_Grid_W  : Float   := 0.0;  --  Signed max of total_power_w across raw window
+      Raw_Min_Grid_W  : Float   := 0.0;  --  Signed min of total_power_w across raw window
+      Raw_V_Min_V     : Float   := 0.0;
+      Raw_V_Max_V     : Float   := 0.0;
+      Raw_F_Min_Hz    : Float   := 0.0;
+      Raw_F_Max_Hz    : Float   := 0.0;
       RTT_Ms          : Float := 0.0;
       Valid           : Boolean := False;
    end record;

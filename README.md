@@ -115,9 +115,9 @@ The React dashboard connects to `ws://<host>:<port>/ws` for server-pushed update
 
 Ready-to-use configurations for **Prometheus** (`GET /metrics`), **VictoriaMetrics**, **Grafana**, **Home Assistant** (`rest:` sensors incl. Energy Dashboard counters), and **`evcc`** (custom HTTP meters sharing `/api/live`) are documented in [docs/integrations.md](docs/integrations.md).
 
-## Signal Processing & Anti-Aliasing (PT1 Oversampling & Decimation)
+## Signal Processing & Smoothing (ZOH PT1 Oversampling & Decimation)
 
-Writing telemetry directly at a slow polling rate violates the Nyquist–Shannon sampling theorem whenever load transients or cloud-edge irradiance swings contain spectral energy above half the database write rate. **KostalMonitor** therefore decouples the **field acquisition rate** ($f_{\text{poll}}$) from the **SQLite storage rate** ($f_{\text{db}}$) using an **oversampling → PT1 low-pass → decimation** pipeline (`src/monitor-filter.ads/.adb`).
+Decimating a polled telemetry stream down to a slower SQLite write rate ($f_{\text{db}} \ll f_{\text{poll}}$) can fold load transients or cloud-edge irradiance swings above $f_N = f_{\text{db}}/2$ into the baseband as alias frequencies. **KostalMonitor** therefore decouples the **field acquisition rate** ($f_{\text{poll}}$) from the **SQLite storage rate** ($f_{\text{db}}$) using a single, jitter-resilient **oversampling → ZOH-PT1 smoothing/low-pass → decimation** pipeline (`src/monitor-filter.ads/.adb`), while preserving **undamped raw extrema** and **raw event triggers** ahead of the filter.
 
 ### 1. Frequency Regimes & Why Post-Filtering Cannot Undo Aliasing
 
@@ -161,7 +161,16 @@ SunSpec Modbus TCP          Exact ZOH PT1 Filter             Decimator (M = T_db
 | Attenuation at $f_{\text{poll}}/2$ | **$-23.9\text{ dB}$** | **$-30.0\text{ dB}$** | $20\log_{10}\bigl\lvert H(j\pi f_{\text{poll}})\bigr\rvert$ |
 | Approx. retention at `1 GB` (`2,000,000` rows) | **~115 days** | **~46 days** | $N_{\max} \cdot T_{\text{db}}$ |
 
-> Choosing $\tau = T_{\text{db}}$ sets $\omega_N \tau = \pi$, giving a clean, jitter-resilient balance between aliasing suppression ($-10.4\text{ dB}$ at $f_N$, $-16.1\text{ dB}$ at $f_{\text{db}}$) and transient responsiveness. Note that **first-order roll-off is $-20\text{ dB/dec}$**; if sharper attenuation is required for strongly pulsed loads, increase $\tau$ to $2 T_{\text{db}}$ (e.g. `4000 ms` on KSEM).
+> Choosing $\tau = T_{\text{db}}$ sets $\omega_N \tau = \pi$, giving a clean, jitter-resilient balance between smoothing / moderate aliasing attenuation ($-10.4\text{ dB}$ at $f_N$, $-16.1\text{ dB}$ at $f_{\text{db}}$) and transient responsiveness. Because a **first-order PT1 rolls off at $-20\text{ dB/dec}$**, it is best understood as **smoothing with moderate anti-aliasing** — not a brick-wall stopband guarantee. If stronger attenuation is desired for strongly pulsed loads, increase $\tau$ to $2 T_{\text{db}}$ (e.g. `4000 ms` on KSEM).
+
+### Why a Single ZOH-PT1 (Instead of a Steep FIR) + Raw-Extrema Preservation
+
+A higher-order FIR (or polyphase FIR) low-pass filter offers sharper stopband attenuation if strict brick-wall anti-aliasing is required. **KostalMonitor** intentionally uses **one single ZOH-PT1 filter** across both devices for four practical reasons:
+
+1. **Variable Modbus RTT jitter**: On real inverter hardware, response latency fluctuates (~`350–650 ms`), violating the equidistant sampling assumption of fixed-tap FIR filters. The exact ZOH-PT1 ($\alpha_k = 1 - e^{-\Delta t_k/\tau}$) remains exact and unconditionally stable under arbitrary jitter.
+2. **Zero overshoot (0% ringing)**: Steep FIR filters exhibit Gibbs ringing on sharp load steps (e.g. ovens, heat pumps), which would distort step amplitudes and interfere with EN 50160 load-step impedance estimation. A PT1 has a strictly positive impulse response and zero overshoot.
+3. **Single-parameter simplicity**: One time constant $\tau$ works across any combination of poll and DB write intervals without recalculating filter kernels.
+4. **No lost peaks or transients**: Fast faults are evaluated on the **unfiltered pre-PT1 stream** in `Monitor.Events`, and every decimation window tracks **undamped raw extrema** (`peak_pv_w`, `peak_load_w`, `peak_import_w`, `peak_export_w`, `voltage_min/max`, `freq_min/max`) before the PT1 filter and feeds them into the permanent `hourly_summary` / `daily_summary` rollups.
 
 ### 3. Continuous-Time PT1 System Dynamics
 

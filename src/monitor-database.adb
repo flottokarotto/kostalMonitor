@@ -157,7 +157,7 @@ package body Monitor.Database is
         "peak_pv_w,peak_load_w,voltage_min_v,voltage_max_v,freq_min_hz,freq_max_hz,inv_samples" &
         ") VALUES (" &
         "strftime('" & Strftime_Fmt & "', ?1 / 1000, 'unixepoch', 'localtime')," &
-        "?1,0.0,?2,?2,?3,?4,?5,?6,?7,?7,1" &
+        "?1,0.0,?2,?2,?3,?4,?5,?6,?7,?8,1" &
         ") ON CONFLICT(" & Key_Col & ") DO UPDATE SET " &
         Ts_Col & " = MIN(" & T & "." & Ts_Col & ", excluded." & Ts_Col & ")," &
         "inv_energy_min_wh = " & Inv_Min_M & "," &
@@ -196,7 +196,7 @@ package body Monitor.Database is
         "voltage_min_v,voltage_max_v,freq_min_hz,freq_max_hz,ksem_samples" &
         ") VALUES (" &
         "strftime('" & Strftime_Fmt & "', ?1 / 1000, 'unixepoch', 'localtime')," &
-        "?1,0.0,0.0,?2,?2,?3,?3,?4,?5,?6,?7,?8,?9,?9,1" &
+        "?1,0.0,0.0,?2,?2,?3,?3,?4,?5,?6,?7,?8,?9,?10,1" &
         ") ON CONFLICT(" & Key_Col & ") DO UPDATE SET " &
         Ts_Col & " = MIN(" & T & "." & Ts_Col & ", excluded." & Ts_Col & ")," &
         "imp_energy_min_wh = " & Imp_Min_M & "," &
@@ -245,12 +245,17 @@ package body Monitor.Database is
    procedure Upsert_Inv_Rollup
      (Stmt    : Sql_Statement;
       S       : Inverter_Sample;
+      PV_W    : Float;
       Has_Ld  : Boolean;
       Load_W  : Float;
       Has_VLo : Boolean;
       V_Lo    : Float;
       Has_VHi : Boolean;
-      V_Hi    : Float)
+      V_Hi    : Float;
+      Has_FLo : Boolean;
+      F_Lo    : Float;
+      Has_FHi : Boolean;
+      F_Hi    : Float)
    is
       Dummy : Integer;
       pragma Unreferenced (Dummy);
@@ -263,7 +268,7 @@ package body Monitor.Database is
       else
          Bind_Null (Stmt, 2);
       end if;
-      Bind_Opt_Float (Stmt, 3, Float'Max (0.0, (if S.DC_Power_W'Valid then S.DC_Power_W else 0.0)));
+      Bind_Opt_Float (Stmt, 3, PV_W);
       if Has_Ld then
          Bind_Opt_Float (Stmt, 4, Load_W);
       else
@@ -279,10 +284,15 @@ package body Monitor.Database is
       else
          Bind_Null (Stmt, 6);
       end if;
-      if S.Has_Grid_Metrics and then S.AC_Frequency_Hz'Valid and then S.AC_Frequency_Hz > 1.0 then
-         Bind_Opt_Float (Stmt, 7, S.AC_Frequency_Hz);
+      if Has_FLo then
+         Bind_Opt_Float (Stmt, 7, F_Lo);
       else
          Bind_Null (Stmt, 7);
+      end if;
+      if Has_FHi then
+         Bind_Opt_Float (Stmt, 8, F_Hi);
+      else
+         Bind_Null (Stmt, 8);
       end if;
       Dummy := Step (Stmt);
       Reset (Stmt);
@@ -291,14 +301,19 @@ package body Monitor.Database is
    procedure Upsert_KSEM_Rollup
      (Stmt    : Sql_Statement;
       K       : KSEM_Sample;
+      Imp_W   : Float;
+      Exp_W   : Float;
       Load_W  : Float;
       Has_VLo : Boolean;
       V_Lo    : Float;
       Has_VHi : Boolean;
-      V_Hi    : Float)
+      V_Hi    : Float;
+      Has_FLo : Boolean;
+      F_Lo    : Float;
+      Has_FHi : Boolean;
+      F_Hi    : Float)
    is
       Dummy : Integer;
-      P_W   : constant Float := (if K.Total_Power_W'Valid then K.Total_Power_W else 0.0);
       pragma Unreferenced (Dummy);
    begin
       Reset (Stmt);
@@ -314,8 +329,8 @@ package body Monitor.Database is
       else
          Bind_Null (Stmt, 3);
       end if;
-      Bind_Opt_Float (Stmt, 4, Float'Max (0.0, P_W));
-      Bind_Opt_Float (Stmt, 5, Float'Max (0.0, -P_W));
+      Bind_Opt_Float (Stmt, 4, Imp_W);
+      Bind_Opt_Float (Stmt, 5, Exp_W);
       Bind_Opt_Float (Stmt, 6, Load_W);
       if Has_VLo then
          Bind_Opt_Float (Stmt, 7, V_Lo);
@@ -327,10 +342,15 @@ package body Monitor.Database is
       else
          Bind_Null (Stmt, 8);
       end if;
-      if K.Frequency_Hz'Valid and then K.Frequency_Hz > 1.0 then
-         Bind_Opt_Float (Stmt, 9, K.Frequency_Hz);
+      if Has_FLo then
+         Bind_Opt_Float (Stmt, 9, F_Lo);
       else
          Bind_Null (Stmt, 9);
+      end if;
+      if Has_FHi then
+         Bind_Opt_Float (Stmt, 10, F_Hi);
+      else
+         Bind_Null (Stmt, 10);
       end if;
       Dummy := Step (Stmt);
       Reset (Stmt);
@@ -955,14 +975,23 @@ package body Monitor.Database is
                   end loop;
                end;
 
-               --  Update permanent hourly & daily rollups
+               --  Update permanent hourly & daily rollups (preferring raw pre-PT1 extrema)
                declare
                   Has_VLo, Has_VHi : Boolean := False;
                   V_Lo, V_Hi       : Float := 0.0;
+                  Has_FLo, Has_FHi : Boolean := False;
+                  F_Lo, F_Hi       : Float := 0.0;
                   Has_Ld           : Boolean := False;
                   Load_W           : Float := 0.0;
                   AC_W             : constant Float :=
                     (if S.AC_Power_W'Valid then S.AC_Power_W else 0.0);
+                  DC_W             : constant Float :=
+                    Float'Max (0.0, (if S.DC_Power_W'Valid then S.DC_Power_W else 0.0));
+                  PV_Peak          : constant Float :=
+                    (if S.Has_Raw_Extrema then Float'Max (S.Raw_Peak_PV_W, DC_W) else DC_W);
+                  AC_Peak          : constant Float :=
+                    (if S.Has_Raw_Extrema then Float'Max (S.Raw_Peak_AC_W, Float'Max (0.0, AC_W))
+                     else Float'Max (0.0, AC_W));
                begin
                   if S.Ts_Ms >= H.Last_Inv_Ts_Ms then
                      H.Last_Inv_AC_W  := AC_W;
@@ -972,17 +1001,31 @@ package body Monitor.Database is
                     and then abs (S.Ts_Ms - H.Last_KSEM_Ts_Ms) <= 30_000
                   then
                      Has_Ld := True;
-                     Load_W := Float'Max (0.0, AC_W + H.Last_KSEM_W);
+                     Load_W := Float'Max (0.0, AC_Peak + H.Last_KSEM_W);
                   end if;
                   if S.Has_Grid_Metrics then
-                     Phase_Voltage_Bounds
-                       (S.AC_Voltage_L1_V, S.AC_Voltage_L2_V, S.AC_Voltage_L3_V,
-                        Has_VLo, V_Lo, Has_VHi, V_Hi);
+                     if S.Has_Raw_Extrema and then S.Raw_V_Min_V > 50.0 and then S.Raw_V_Max_V > 50.0 then
+                        Has_VLo := True; V_Lo := S.Raw_V_Min_V;
+                        Has_VHi := True; V_Hi := S.Raw_V_Max_V;
+                     else
+                        Phase_Voltage_Bounds
+                          (S.AC_Voltage_L1_V, S.AC_Voltage_L2_V, S.AC_Voltage_L3_V,
+                           Has_VLo, V_Lo, Has_VHi, V_Hi);
+                     end if;
+                     if S.Has_Raw_Extrema and then S.Raw_F_Min_Hz > 1.0 and then S.Raw_F_Max_Hz > 1.0 then
+                        Has_FLo := True; F_Lo := S.Raw_F_Min_Hz;
+                        Has_FHi := True; F_Hi := S.Raw_F_Max_Hz;
+                     elsif S.AC_Frequency_Hz'Valid and then S.AC_Frequency_Hz > 1.0 then
+                        Has_FLo := True; F_Lo := S.AC_Frequency_Hz;
+                        Has_FHi := True; F_Hi := S.AC_Frequency_Hz;
+                     end if;
                   end if;
                   Upsert_Inv_Rollup
-                    (H.Stmt_Hour_Inv, S, Has_Ld, Load_W, Has_VLo, V_Lo, Has_VHi, V_Hi);
+                    (H.Stmt_Hour_Inv, S, PV_Peak, Has_Ld, Load_W,
+                     Has_VLo, V_Lo, Has_VHi, V_Hi, Has_FLo, F_Lo, Has_FHi, F_Hi);
                   Upsert_Inv_Rollup
-                    (H.Stmt_Day_Inv, S, Has_Ld, Load_W, Has_VLo, V_Lo, Has_VHi, V_Hi);
+                    (H.Stmt_Day_Inv, S, PV_Peak, Has_Ld, Load_W,
+                     Has_VLo, V_Lo, Has_VHi, V_Hi, Has_FLo, F_Lo, Has_FHi, F_Hi);
                end;
             end if;
          end loop;
@@ -1018,12 +1061,20 @@ package body Monitor.Database is
                Dummy := Step (H.Stmt_KSEM);
                KSEM_Add := KSEM_Add + 1;
 
-               --  Update permanent hourly & daily rollups
+               --  Update permanent hourly & daily rollups (preferring raw pre-PT1 extrema)
                declare
                   Has_VLo, Has_VHi : Boolean := False;
                   V_Lo, V_Hi       : Float := 0.0;
+                  Has_FLo, Has_FHi : Boolean := False;
+                  F_Lo, F_Hi       : Float := 0.0;
                   Grid_W           : constant Float :=
                     (if K.Total_Power_W'Valid then K.Total_Power_W else 0.0);
+                  Max_Grid_W       : constant Float :=
+                    (if K.Has_Raw_Extrema then Float'Max (K.Raw_Max_Grid_W, Grid_W) else Grid_W);
+                  Min_Grid_W       : constant Float :=
+                    (if K.Has_Raw_Extrema then Float'Min (K.Raw_Min_Grid_W, Grid_W) else Grid_W);
+                  Imp_Peak_W       : constant Float := Float'Max (0.0, Max_Grid_W);
+                  Exp_Peak_W       : constant Float := Float'Max (0.0, -Min_Grid_W);
                   Inv_W            : Float := 0.0;
                   Load_W           : Float;
                begin
@@ -1036,12 +1087,28 @@ package body Monitor.Database is
                   then
                      Inv_W := H.Last_Inv_AC_W;
                   end if;
-                  Load_W := Float'Max (0.0, Inv_W + Grid_W);
-                  Phase_Voltage_Bounds
-                    (K.L1.Voltage_V, K.L2.Voltage_V, K.L3.Voltage_V,
-                     Has_VLo, V_Lo, Has_VHi, V_Hi);
-                  Upsert_KSEM_Rollup (H.Stmt_Hour_KSEM, K, Load_W, Has_VLo, V_Lo, Has_VHi, V_Hi);
-                  Upsert_KSEM_Rollup (H.Stmt_Day_KSEM, K, Load_W, Has_VLo, V_Lo, Has_VHi, V_Hi);
+                  Load_W := Float'Max (0.0, Inv_W + Max_Grid_W);
+                  if K.Has_Raw_Extrema and then K.Raw_V_Min_V > 50.0 and then K.Raw_V_Max_V > 50.0 then
+                     Has_VLo := True; V_Lo := K.Raw_V_Min_V;
+                     Has_VHi := True; V_Hi := K.Raw_V_Max_V;
+                  else
+                     Phase_Voltage_Bounds
+                       (K.L1.Voltage_V, K.L2.Voltage_V, K.L3.Voltage_V,
+                        Has_VLo, V_Lo, Has_VHi, V_Hi);
+                  end if;
+                  if K.Has_Raw_Extrema and then K.Raw_F_Min_Hz > 1.0 and then K.Raw_F_Max_Hz > 1.0 then
+                     Has_FLo := True; F_Lo := K.Raw_F_Min_Hz;
+                     Has_FHi := True; F_Hi := K.Raw_F_Max_Hz;
+                  elsif K.Frequency_Hz'Valid and then K.Frequency_Hz > 1.0 then
+                     Has_FLo := True; F_Lo := K.Frequency_Hz;
+                     Has_FHi := True; F_Hi := K.Frequency_Hz;
+                  end if;
+                  Upsert_KSEM_Rollup
+                    (H.Stmt_Hour_KSEM, K, Imp_Peak_W, Exp_Peak_W, Load_W,
+                     Has_VLo, V_Lo, Has_VHi, V_Hi, Has_FLo, F_Lo, Has_FHi, F_Hi);
+                  Upsert_KSEM_Rollup
+                    (H.Stmt_Day_KSEM, K, Imp_Peak_W, Exp_Peak_W, Load_W,
+                     Has_VLo, V_Lo, Has_VHi, V_Hi, Has_FLo, F_Lo, Has_FHi, F_Hi);
                end;
             end if;
          end loop;

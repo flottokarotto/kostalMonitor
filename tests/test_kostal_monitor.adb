@@ -171,7 +171,8 @@ procedure Test_Kostal_Monitor is
                L3              => (-390.0, 230.0, -1.7, 395.0, -25.0, 0.99),
                Meter_Events    => 0,
                RTT_Ms          => 8.0,
-               Valid           => True);
+               Valid           => True,
+               others          => <>);
          end;
       end loop;
 
@@ -582,6 +583,67 @@ procedure Test_Kostal_Monitor is
          end loop;
          Assert (Peak_After_Settle < 60.0,
                  "PT1 attenuates 2.5 Hz square wave to < 60 W (> 24 dB)");
+      end;
+
+      --  8. Pre-PT1 raw window extrema survive decimation into permanent rollups
+      declare
+         W      : Monitor.Database.Writer_Handle;
+         K_Win  : Monitor.Filter.KSEM_PT1;
+         Raw_S  : KSEM_Sample;
+         Filt_S : KSEM_Sample;
+         T_Day  : constant Monitor.Time.Timestamp_Ms := 1_766_232_000_000;
+      begin
+         Cleanup_DB;
+         Monitor.Database.Initialize_Schema (Tmp_DB);
+         for Step in 0 .. 9 loop
+            Raw_S :=
+              (Ts_Ms         => T_Day + Integer_64 (Step) * 200,
+               Total_Power_W => (if Step = 4 then 2600.0 else 500.0),
+               Frequency_Hz  => (if Step = 4 then 50.16 else 50.00),
+               L1            => (200.0, (if Step = 4 then 239.5 else 230.0), 1.0, 200.0, 0.0, 1.0),
+               L2            => (150.0, 230.0, 1.0, 150.0, 0.0, 1.0),
+               L3            => (150.0, 230.0, 1.0, 150.0, 0.0, 1.0),
+               Valid         => True,
+               others        => <>);
+            Monitor.Filter.Update (K_Win, Raw_S, Integer_64 (Step) * 200, 2000, Filt_S);
+         end loop;
+         Monitor.Filter.Attach_And_Reset_Window (K_Win, Filt_S);
+         Assert (Filt_S.Total_Power_W < 1000.0 and then Filt_S.Has_Raw_Extrema
+                 and then abs (Filt_S.Raw_Max_Grid_W - 2600.0) < 0.1
+                 and then abs (Filt_S.Raw_V_Max_V - 239.5) < 0.1
+                 and then abs (Filt_S.Raw_F_Max_Hz - 50.16) < 0.001,
+                 "PT1 smooths short spike while window preserves raw extrema");
+
+         Monitor.Database.Open_Writer (W, Tmp_DB);
+         Monitor.Database.Flush_Batch (W, [1 .. 0 => <>], [1 => Filt_S]);
+         Monitor.Database.Close_Writer (W);
+
+         declare
+            Res : constant Ada_JSON.Read_Result := Ada_JSON.Read
+              (To_String (Monitor.Database.Query_Energy_Summary_JSON (Tmp_DB, 30, "day")));
+            Ds  : constant Ada_JSON.JSON_Array := Ada_JSON.Get (Res.Value, "days");
+            D0  : constant Ada_JSON.JSON_Value := Ada_JSON.Get (Ds, 1);
+         begin
+            Assert (abs (Long_Float'(Ada_JSON.Get (D0, "peak_load_w")) - 2600.0) < 0.5
+                    and then abs (Long_Float'(Ada_JSON.Get (D0, "voltage_max_v")) - 239.5) < 0.1
+                    and then abs (Long_Float'(Ada_JSON.Get (D0, "freq_max_hz")) - 50.16) < 0.001,
+                    "daily_summary stores undamped raw window peak load, voltage, and frequency");
+         end;
+
+         --  Next window resets cleanly (does not carry over previous spike)
+         Raw_S := (Ts_Ms         => T_Day + 2_200,
+                   Total_Power_W => 400.0,
+                   Frequency_Hz  => 50.01,
+                   L1            => (200.0, 230.2, 1.0, 200.0, 0.0, 1.0),
+                   L2            => (100.0, 230.0, 1.0, 100.0, 0.0, 1.0),
+                   L3            => (100.0, 229.9, 1.0, 100.0, 0.0, 1.0),
+                   Valid         => True,
+                   others        => <>);
+         Monitor.Filter.Update (K_Win, Raw_S, 2_200, 2000, Filt_S);
+         Monitor.Filter.Attach_And_Reset_Window (K_Win, Filt_S);
+         Assert (abs (Filt_S.Raw_Max_Grid_W - 400.0) < 0.1,
+                 "Window extrema accumulator resets cleanly after persist");
+         Cleanup_DB;
       end;
    end Test_PT1_Filter;
 

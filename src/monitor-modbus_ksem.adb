@@ -446,6 +446,7 @@ package body Monitor.Modbus_KSEM is
                                     Last_Persist_M := Now_M;
                                  end if;
                               end if;
+                              Monitor.Filter.Attach_And_Reset_Window (Filter, Filtered);
                            end if;
 
                            Monitor.State.Live_State.Push_KSEM (Filtered, Persist => Persist);

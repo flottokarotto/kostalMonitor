@@ -54,22 +54,124 @@ package body Monitor.Filter is
       Prev.PF        := Step (Prev.PF, Raw.PF, Alpha);
    end Filter_Phase;
 
+   procedure Accumulate_Voltage
+     (Has_V : in out Boolean;
+      V_Min : in out Float;
+      V_Max : in out Float;
+      V1, V2, V3 : Float)
+   is
+      Vs : constant array (1 .. 3) of Float := [V1, V2, V3];
+   begin
+      for V of Vs loop
+         if V'Valid and then V > 50.0 and then V <= 1000.0 then
+            if not Has_V then
+               V_Min := V;
+               V_Max := V;
+               Has_V := True;
+            else
+               if V < V_Min then V_Min := V; end if;
+               if V > V_Max then V_Max := V; end if;
+            end if;
+         end if;
+      end loop;
+   end Accumulate_Voltage;
+
+   procedure Accumulate_Freq
+     (Has_F : in out Boolean;
+      F_Min : in out Float;
+      F_Max : in out Float;
+      Freq  : Float)
+   is
+   begin
+      if Freq'Valid and then Freq > 1.0 and then Freq <= 100.0 then
+         if not Has_F then
+            F_Min := Freq;
+            F_Max := Freq;
+            Has_F := True;
+         else
+            if Freq < F_Min then F_Min := Freq; end if;
+            if Freq > F_Max then F_Max := Freq; end if;
+         end if;
+      end if;
+   end Accumulate_Freq;
+
+   procedure Accumulate_Inv_Window (F : in out Inverter_PT1; Raw : Inverter_Sample) is
+      PV_W : constant Float := Float'Max (0.0, (if Raw.DC_Power_W'Valid then Raw.DC_Power_W else 0.0));
+      AC_W : constant Float := Float'Max (0.0, (if Raw.AC_Power_W'Valid then Raw.AC_Power_W else 0.0));
+   begin
+      if not Raw.Valid then
+         return;
+      end if;
+      if not F.Win_Has then
+         F.Win_Peak_PV_W := PV_W;
+         F.Win_Peak_AC_W := AC_W;
+         F.Win_Has       := True;
+      else
+         if PV_W > F.Win_Peak_PV_W then F.Win_Peak_PV_W := PV_W; end if;
+         if AC_W > F.Win_Peak_AC_W then F.Win_Peak_AC_W := AC_W; end if;
+      end if;
+      if Raw.Has_Grid_Metrics then
+         Accumulate_Voltage
+           (F.Win_Has_V, F.Win_V_Min_V, F.Win_V_Max_V,
+            Raw.AC_Voltage_L1_V, Raw.AC_Voltage_L2_V, Raw.AC_Voltage_L3_V);
+         Accumulate_Freq (F.Win_Has_F, F.Win_F_Min_Hz, F.Win_F_Max_Hz, Raw.AC_Frequency_Hz);
+      end if;
+   end Accumulate_Inv_Window;
+
+   procedure Accumulate_KSEM_Window (F : in out KSEM_PT1; Raw : KSEM_Sample) is
+      Grid_W : constant Float := (if Raw.Total_Power_W'Valid then Raw.Total_Power_W else 0.0);
+   begin
+      if not Raw.Valid then
+         return;
+      end if;
+      if not F.Win_Has then
+         F.Win_Max_Grid_W := Grid_W;
+         F.Win_Min_Grid_W := Grid_W;
+         F.Win_Has        := True;
+      else
+         if Grid_W > F.Win_Max_Grid_W then F.Win_Max_Grid_W := Grid_W; end if;
+         if Grid_W < F.Win_Min_Grid_W then F.Win_Min_Grid_W := Grid_W; end if;
+      end if;
+      Accumulate_Voltage
+        (F.Win_Has_V, F.Win_V_Min_V, F.Win_V_Max_V,
+         Raw.L1.Voltage_V, Raw.L2.Voltage_V, Raw.L3.Voltage_V);
+      Accumulate_Freq (F.Win_Has_F, F.Win_F_Min_Hz, F.Win_F_Max_Hz, Raw.Frequency_Hz);
+   end Accumulate_KSEM_Window;
+
    -----------
    -- Reset --
    -----------
 
    procedure Reset (F : in out Inverter_PT1) is
    begin
-      F.Initialized := False;
-      F.Last_M      := 0;
-      F.State       := (others => <>);
+      F.Initialized   := False;
+      F.Last_M        := 0;
+      F.State         := (others => <>);
+      F.Win_Has       := False;
+      F.Win_Peak_PV_W := 0.0;
+      F.Win_Peak_AC_W := 0.0;
+      F.Win_Has_V     := False;
+      F.Win_V_Min_V   := 0.0;
+      F.Win_V_Max_V   := 0.0;
+      F.Win_Has_F     := False;
+      F.Win_F_Min_Hz  := 0.0;
+      F.Win_F_Max_Hz  := 0.0;
    end Reset;
 
    procedure Reset (F : in out KSEM_PT1) is
    begin
-      F.Initialized := False;
-      F.Last_M      := 0;
-      F.State       := (others => <>);
+      F.Initialized    := False;
+      F.Last_M         := 0;
+      F.State          := (others => <>);
+      F.Win_Has        := False;
+      F.Win_Max_Grid_W := 0.0;
+      F.Win_Min_Grid_W := 0.0;
+      F.Win_Has_V      := False;
+      F.Win_V_Min_V    := 0.0;
+      F.Win_V_Max_V    := 0.0;
+      F.Win_Has_F      := False;
+      F.Win_F_Min_Hz   := 0.0;
+      F.Win_F_Max_Hz   := 0.0;
    end Reset;
 
    ------------
@@ -85,19 +187,23 @@ package body Monitor.Filter is
    is
       Alpha : Long_Float;
    begin
+      Accumulate_Inv_Window (F, Raw);
+
       if Tau_Ms = 0 or else not Raw.Valid then
-         F.State       := Raw;
-         F.Last_M      := Now_M;
-         F.Initialized := Raw.Valid;
-         Filtered      := Raw;
+         F.State                 := Raw;
+         F.State.Has_Raw_Extrema := False;
+         F.Last_M                := Now_M;
+         F.Initialized           := Raw.Valid;
+         Filtered                := F.State;
          return;
       end if;
 
       if not F.Initialized then
-         F.State       := Raw;
-         F.Last_M      := Now_M;
-         F.Initialized := True;
-         Filtered      := Raw;
+         F.State                 := Raw;
+         F.State.Has_Raw_Extrema := False;
+         F.Last_M                := Now_M;
+         F.Initialized           := True;
+         Filtered                := F.State;
          return;
       end if;
 
@@ -183,8 +289,9 @@ package body Monitor.Filter is
       F.State.MPPT_Events      := Raw.MPPT_Events;
       F.State.Bat_Events_1     := Raw.Bat_Events_1;
       F.State.MPPT_Count       := Raw.MPPT_Count;
-      F.State.RTT_Ms       := Raw.RTT_Ms;
-      F.State.Valid        := Raw.Valid;
+      F.State.Has_Raw_Extrema  := False;
+      F.State.RTT_Ms           := Raw.RTT_Ms;
+      F.State.Valid            := Raw.Valid;
 
       Filtered := F.State;
    end Update;
@@ -198,19 +305,23 @@ package body Monitor.Filter is
    is
       Alpha : Long_Float;
    begin
+      Accumulate_KSEM_Window (F, Raw);
+
       if Tau_Ms = 0 or else not Raw.Valid then
-         F.State       := Raw;
-         F.Last_M      := Now_M;
-         F.Initialized := Raw.Valid;
-         Filtered      := Raw;
+         F.State                 := Raw;
+         F.State.Has_Raw_Extrema := False;
+         F.Last_M                := Now_M;
+         F.Initialized           := Raw.Valid;
+         Filtered                := F.State;
          return;
       end if;
 
       if not F.Initialized then
-         F.State       := Raw;
-         F.Last_M      := Now_M;
-         F.Initialized := True;
-         Filtered      := Raw;
+         F.State                 := Raw;
+         F.State.Has_Raw_Extrema := False;
+         F.Last_M                := Now_M;
+         F.Initialized           := True;
+         Filtered                := F.State;
          return;
       end if;
 
@@ -234,11 +345,90 @@ package body Monitor.Filter is
       F.State.Ts_Ms        := Raw.Ts_Ms;
       F.State.Total_Exp_Wh := Raw.Total_Exp_Wh;
       F.State.Total_Imp_Wh := Raw.Total_Imp_Wh;
-      F.State.Meter_Events := Raw.Meter_Events;
-      F.State.RTT_Ms       := Raw.RTT_Ms;
-      F.State.Valid        := Raw.Valid;
+      F.State.Meter_Events    := Raw.Meter_Events;
+      F.State.Has_Raw_Extrema := False;
+      F.State.RTT_Ms          := Raw.RTT_Ms;
+      F.State.Valid           := Raw.Valid;
 
       Filtered := F.State;
    end Update;
+
+   -----------------------------
+   -- Attach_And_Reset_Window --
+   -----------------------------
+
+   procedure Attach_And_Reset_Window
+     (F      : in out Inverter_PT1;
+      Sample : in out Inverter_Sample)
+   is
+   begin
+      if F.Win_Has then
+         Sample.Has_Raw_Extrema := True;
+         Sample.Raw_Peak_PV_W   := F.Win_Peak_PV_W;
+         Sample.Raw_Peak_AC_W   := F.Win_Peak_AC_W;
+         if F.Win_Has_V then
+            Sample.Raw_V_Min_V := F.Win_V_Min_V;
+            Sample.Raw_V_Max_V := F.Win_V_Max_V;
+         else
+            Sample.Raw_V_Min_V := 0.0;
+            Sample.Raw_V_Max_V := 0.0;
+         end if;
+         if F.Win_Has_F then
+            Sample.Raw_F_Min_Hz := F.Win_F_Min_Hz;
+            Sample.Raw_F_Max_Hz := F.Win_F_Max_Hz;
+         else
+            Sample.Raw_F_Min_Hz := 0.0;
+            Sample.Raw_F_Max_Hz := 0.0;
+         end if;
+      else
+         Sample.Has_Raw_Extrema := False;
+      end if;
+      F.Win_Has       := False;
+      F.Win_Peak_PV_W := 0.0;
+      F.Win_Peak_AC_W := 0.0;
+      F.Win_Has_V     := False;
+      F.Win_V_Min_V   := 0.0;
+      F.Win_V_Max_V   := 0.0;
+      F.Win_Has_F     := False;
+      F.Win_F_Min_Hz  := 0.0;
+      F.Win_F_Max_Hz  := 0.0;
+   end Attach_And_Reset_Window;
+
+   procedure Attach_And_Reset_Window
+     (F      : in out KSEM_PT1;
+      Sample : in out KSEM_Sample)
+   is
+   begin
+      if F.Win_Has then
+         Sample.Has_Raw_Extrema := True;
+         Sample.Raw_Max_Grid_W  := F.Win_Max_Grid_W;
+         Sample.Raw_Min_Grid_W  := F.Win_Min_Grid_W;
+         if F.Win_Has_V then
+            Sample.Raw_V_Min_V := F.Win_V_Min_V;
+            Sample.Raw_V_Max_V := F.Win_V_Max_V;
+         else
+            Sample.Raw_V_Min_V := 0.0;
+            Sample.Raw_V_Max_V := 0.0;
+         end if;
+         if F.Win_Has_F then
+            Sample.Raw_F_Min_Hz := F.Win_F_Min_Hz;
+            Sample.Raw_F_Max_Hz := F.Win_F_Max_Hz;
+         else
+            Sample.Raw_F_Min_Hz := 0.0;
+            Sample.Raw_F_Max_Hz := 0.0;
+         end if;
+      else
+         Sample.Has_Raw_Extrema := False;
+      end if;
+      F.Win_Has        := False;
+      F.Win_Max_Grid_W := 0.0;
+      F.Win_Min_Grid_W := 0.0;
+      F.Win_Has_V      := False;
+      F.Win_V_Min_V    := 0.0;
+      F.Win_V_Max_V    := 0.0;
+      F.Win_Has_F      := False;
+      F.Win_F_Min_Hz   := 0.0;
+      F.Win_F_Max_Hz   := 0.0;
+   end Attach_And_Reset_Window;
 
 end Monitor.Filter;
