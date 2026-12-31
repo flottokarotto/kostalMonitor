@@ -351,8 +351,9 @@ package body Monitor.Simulator is
          Regs (218 + 37) := To_Reg_U16 (Integer ((Cell_A + 0.012) * 1000.0));
          Regs (218 + 40) := To_Reg_U16 (Integer ((Cell_A - 0.009) * 1000.0));
          Regs (218 + 43) := To_Reg_U16 (Integer (Cell_A * 1000.0));
-         Regs (218 + 44) := To_Reg_I16 (Integer (Bat_I * 100.0));
-         Regs (218 + 47) := To_Reg_I16 (Integer (Bat_W));
+         --  SunSpec Model 802 polarity: negative = charging, positive = discharging
+         Regs (218 + 44) := To_Reg_I16 (Integer (-Bat_I * 100.0));
+         Regs (218 + 47) := To_Reg_I16 (Integer (-Bat_W));
          --  Scale factors
          Regs (218 + 52) := To_Reg_I16 (0);
          Regs (218 + 53) := To_Reg_I16 (1);

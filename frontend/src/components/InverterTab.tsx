@@ -27,6 +27,9 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
   const inv = live.inverter;
   const ksemActive = live.stats.ksem.enabled && live.ksem.valid;
   const invOff = inv.op_state === 1;
+  const hasAggDcVI = inv.dc_voltage_v > 1 || inv.dc_current_a > 0.01;
+  const activeMpptCount = inv.mppt.filter((s) => s.voltage_v > 1 || s.power_w > 1).length;
+  const totalMpptCurrent = inv.mppt.reduce((sum, s) => sum + Math.max(0, s.current_a), 0);
 
   const stringIds = Object.keys(mpptHistory?.strings ?? {}).sort();
   const mergedMap = new Map<number, Record<string, number | null>>();
@@ -50,9 +53,15 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
             <span>{t.dcInputPower}</span>
             <Sun size={16} color="var(--solar)" />
           </div>
-          <div className="kpi-value">{invOff ? '—' : fmtPower(inv.dc_power_w)}</div>
+          <div className="kpi-value">{invOff ? '—' : fmtPower(live.derived.pv_power_w)}</div>
           <div className="kpi-sub">
-            {invOff ? '—' : `${fmtNum(inv.dc_voltage_v, 1, 'V')} · ${fmtNum(inv.dc_current_a, 2, 'A')}`}
+            {invOff
+              ? '—'
+              : hasAggDcVI
+              ? `${fmtNum(inv.dc_voltage_v, 1, 'V')} · ${fmtNum(inv.dc_current_a, 2, 'A')}`
+              : inv.mppt.length > 0
+              ? `${activeMpptCount} / ${inv.mppt.length} MPPT · ${fmtNum(totalMpptCurrent, 2, 'A')}`
+              : '—'}
           </div>
         </div>
 
@@ -83,22 +92,27 @@ export function InverterTab({ live, mpptHistory, rangeMs }: InverterTabProps) {
       </section>
 
       <div className="phase-grid">
-        {inv.mppt.map((s, idx) => (
-          <div
-            key={s.id}
-            className="kpi-card"
-            style={{ ['--accent' as string]: STRING_COLORS[idx % STRING_COLORS.length] }}
-          >
-            <div className="kpi-head">
-              <span>MPPT String {s.id}</span>
-              <span className="badge ok">{t.active}</span>
+        {inv.mppt.map((s, idx) => {
+          const stringActive = s.voltage_v > 1 || s.power_w > 1;
+          return (
+            <div
+              key={s.id}
+              className="kpi-card"
+              style={{ ['--accent' as string]: stringActive ? STRING_COLORS[idx % STRING_COLORS.length] : 'rgba(148,163,184,0.28)' }}
+            >
+              <div className="kpi-head">
+                <span>MPPT String {s.id}</span>
+                <span className={`badge ${stringActive ? 'ok' : 'warn-muted'}`}>
+                  {stringActive ? t.active : t.inactive}
+                </span>
+              </div>
+              <div className="kpi-value">{fmtPower(s.power_w)}</div>
+              <div className="kpi-sub">
+                {fmtNum(s.voltage_v, 1, 'V')} · {fmtNum(s.current_a, 2, 'A')}
+              </div>
             </div>
-            <div className="kpi-value">{fmtPower(s.power_w)}</div>
-            <div className="kpi-sub">
-              {fmtNum(s.voltage_v, 1, 'V')} · {fmtNum(s.current_a, 2, 'A')}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <div className="panel-grid">

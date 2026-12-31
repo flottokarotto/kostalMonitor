@@ -1172,6 +1172,8 @@ procedure Test_Kostal_Monitor is
               "MPPT string 1 valid and > 100 W");
       Assert (Inv_S.Has_Storage and then Inv_S.Bat_SOC_Pct > 10.0,
               "Battery SOC decoded (> 10%)");
+      Assert (Inv_S.Bat_Power_W >= 0.0,
+              "Model 802 negative charging power normalized to positive");
       Assert (Inv_S.Bat_Cell_V_Max > 3.0 and then Inv_S.Bat_Cell_V_Min > 3.0,
               "Battery cell voltages decoded");
 
@@ -1204,6 +1206,31 @@ procedure Test_Kostal_Monitor is
          Assert (D.Balance_Valid, "Derived balance_valid is True with KSEM");
          Assert (S.Inverter_Rows = 1 and then S.KSEM_Rows = 1 and then S.MPPT_Rows = 3,
                  "Simulator samples persisted cleanly to SQLite");
+
+         --  Hybrid efficiency covers pure PV->battery charging and battery->AC discharging
+         declare
+            Chg_I : constant Inverter_Sample :=
+              (DC_Power_W  => 300.0,
+               AC_Power_W  => 0.0,
+               Has_Storage => True,
+               Bat_Power_W => 240.0,
+               Valid       => True,
+               others      => <>);
+            Dis_I : constant Inverter_Sample :=
+              (DC_Power_W  => 0.0,
+               AC_Power_W  => 750.0,
+               Has_Storage => True,
+               Bat_Power_W => -800.0,
+               Valid       => True,
+               others      => <>);
+            D_Chg : constant Derived_Metrics := Compute_Derived (Chg_I, K_S);
+            D_Dis : constant Derived_Metrics := Compute_Derived (Dis_I, K_S);
+         begin
+            Assert (abs (D_Chg.Efficiency_Pct - 80.0) < 0.05,
+                    "Hybrid efficiency during pure PV->battery charging is 80%");
+            Assert (abs (D_Dis.Efficiency_Pct - 93.75) < 0.05,
+                    "Hybrid efficiency during battery->AC discharging is 93.75%");
+         end;
 
          declare
             Empty_K   : KSEM_Sample;

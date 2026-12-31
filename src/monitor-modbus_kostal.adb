@@ -299,6 +299,8 @@ package body Monitor.Modbus_Kostal is
             MPPT_Buf : Register_Array (0 .. Total_R - 1);
             Header   : MPPT_Header;
             Mod_Data : MPPT_Module_Data;
+            MPPT_Sum : Float := 0.0;
+            MPPT_Any : Boolean := False;
          begin
             if Read_Regs (Ctx, Unit, Info.MPPT_Addr + MPPT_Reg_DCA_SF, Total_R, MPPT_Buf, Tmp_St) then
                Decode_MPPT_Header (MPPT_Buf (0 .. 7), Header);
@@ -319,9 +321,16 @@ package body Monitor.Modbus_Kostal is
                            Power_W   => Mod_Data.Power_W,
                            State     => MPPT_State'Pos (Mod_Data.State),
                            Valid     => True);
+                        MPPT_Sum := MPPT_Sum + Float'Max (0.0, Mod_Data.Power_W);
+                        MPPT_Any := True;
                      end if;
                   end;
                end loop;
+               --  PLENTICORE hybrid Model 103 DCW reports net DC bus power (PV - battery charge).
+               --  Use the sum of Model 160 MPPT strings so DC_Power_W reflects gross PV generation.
+               if MPPT_Any then
+                  Sample.DC_Power_W := MPPT_Sum;
+               end if;
             end if;
          end;
       end if;
@@ -357,16 +366,30 @@ package body Monitor.Modbus_Kostal is
                Decode_Battery_Data (B_Regs, B_SF, B_Data);
                Sample.Has_Storage    := True;
                Sample.Bat_SOC_Pct    := B_Data.SOC_Percent;
-               Sample.Bat_Power_W    := B_Data.Power_W;
+               --  Normalize SunSpec Model 802 polarity (- charging, + discharging)
+               --  to KostalMonitor's convention (+ charging, - discharging).
+               Sample.Bat_Power_W    := -B_Data.Power_W;
                Sample.Bat_Voltage_V  := B_Data.Voltage_V;
-               Sample.Bat_Current_A  := B_Data.Current_A;
+               Sample.Bat_Current_A  := -B_Data.Current_A;
                Sample.Bat_SOH_Pct    := B_Data.SOH_Percent;
                Sample.Bat_Cycles     := B_Data.Cycle_Count;
                Sample.Bat_Cell_V_Min := B_Data.Cell_V_Min;
                Sample.Bat_Cell_V_Max := B_Data.Cell_V_Max;
                Sample.Bat_Cell_V_Avg := B_Data.Cell_V_Avg;
                Sample.Bat_Alarm      := B_Data.Has_Alarm;
-               Sample.Bat_Status     := Charge_State'Pos (B_Data.Charge_St);
+               if B_Data.Charge_St /= Charge_Off then
+                  Sample.Bat_Status := Charge_State'Pos (B_Data.Charge_St);
+               elsif Sample.Bat_Power_W > 15.0 then
+                  Sample.Bat_Status := Charge_State'Pos (Charge_Charging);
+               elsif Sample.Bat_Power_W < -15.0 then
+                  Sample.Bat_Status := Charge_State'Pos (Charge_Discharging);
+               elsif Sample.Bat_SOC_Pct >= 99.5 then
+                  Sample.Bat_Status := Charge_State'Pos (Charge_Full);
+               elsif Sample.Bat_SOC_Pct > 0.0 then
+                  Sample.Bat_Status := Charge_State'Pos (Charge_Holding);
+               else
+                  Sample.Bat_Status := Charge_State'Pos (Charge_Off);
+               end if;
             end if;
          end;
       end if;

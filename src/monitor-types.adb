@@ -41,6 +41,8 @@ package body Monitor.Types is
             D.PV_Power_W := MPPT_Sum;
          elsif Inv.DC_Power_W > 0.0 then
             D.PV_Power_W := Inv.DC_Power_W;
+         elsif Inv.Has_Storage and then Inv.Bat_Power_W < -10.0 then
+            D.PV_Power_W := 0.0;
          else
             D.PV_Power_W := Float'Max (0.0, Inv.AC_Power_W);
          end if;
@@ -49,9 +51,16 @@ package body Monitor.Types is
             D.Battery_Power_W := Inv.Bat_Power_W;
          end if;
 
-         if Inv.DC_Power_W > 10.0 and then Inv.AC_Power_W >= 0.0 then
-            D.Efficiency_Pct := Clamp (100.0 * Inv.AC_Power_W / Inv.DC_Power_W, 0.0, 100.0);
-         end if;
+         declare
+            Bat_Chg : constant Float := Float'Max (0.0, D.Battery_Power_W);
+            Bat_Dis : constant Float := Float'Max (0.0, -D.Battery_Power_W);
+            P_In    : constant Float := D.PV_Power_W + Bat_Dis;
+            P_Out   : constant Float := Float'Max (0.0, Inv.AC_Power_W) + Bat_Chg;
+         begin
+            if P_In > 10.0 then
+               D.Efficiency_Pct := Clamp (100.0 * P_Out / P_In, 0.0, 100.0);
+            end if;
+         end;
       end if;
 
       if KSEM.Valid then

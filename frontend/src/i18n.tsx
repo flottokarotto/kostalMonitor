@@ -124,6 +124,7 @@ export interface Translations {
   temperature: string;
   heatsink: string;
   active: string;
+  inactive: string;
   mpptPowerPerString: string;
   mpptVoltagePerString: string;
   acMeasurementsTitle: string;
@@ -393,6 +394,7 @@ const DE: Translations = {
   temperature: 'Temperatur',
   heatsink: 'Kühlkörper',
   active: 'Aktiv',
+  inactive: 'Inaktiv',
   mpptPowerPerString: 'MPPT-Leistung pro String',
   mpptVoltagePerString: 'MPPT-Spannung pro String',
   acMeasurementsTitle: 'AC-Messwerte & Energiezähler',
@@ -657,6 +659,7 @@ const EN: Translations = {
   temperature: 'Temperature',
   heatsink: 'Heatsink',
   active: 'Active',
+  inactive: 'Inactive',
   mpptPowerPerString: 'MPPT Power per String',
   mpptVoltagePerString: 'MPPT Voltage per String',
   acMeasurementsTitle: 'AC Measurements & Energy Counter',
