@@ -433,6 +433,25 @@ procedure Test_Kostal_Monitor is
    begin
       Put_Line ("--- ZOH PT1 Anti-Aliasing Filter Tests ---");
 
+      --  0. Standalone reusable PT1_Channel tagged building block
+      declare
+         Ch  : Monitor.Filter.PT1_Channel;
+         Out_V : Float;
+      begin
+         Assert (not Ch.Is_Initialized, "PT1_Channel starts uninitialized");
+         Ch.Update (Raw => 0.0, Dt_Ms => 0, Tau_Ms => 2000, Output => Out_V);
+         Assert (Ch.Is_Initialized and then abs (Out_V) < 0.001,
+                 "PT1_Channel cold-starts cleanly on first valid sample");
+         Ch.Update (Raw => 100.0, Dt_Ms => 2000, Tau_Ms => 2000, Output => Out_V);
+         Assert (abs (Out_V - 63.212) < 0.05 and then abs (Ch.Value - Out_V) < 0.001,
+                 "PT1_Channel hits ~63.212 at dt=tau");
+         Ch.Update (Raw => 25.0, Dt_Ms => 100, Tau_Ms => 0, Output => Out_V);
+         Assert (abs (Out_V - 25.0) < 0.001,
+                 "PT1_Channel bypasses when Tau_Ms=0");
+         Ch.Reset;
+         Assert (not Ch.Is_Initialized, "PT1_Channel Reset clears state");
+      end;
+
       --  1. Tau = 0 bypasses completely
       Raw_I := (AC_Power_W      => 1234.5,
                 AC_Voltage_L1_V => 230.0,

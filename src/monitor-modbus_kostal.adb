@@ -583,7 +583,7 @@ package body Monitor.Modbus_Kostal is
                   Win_T0        := Monitor.Time.Monotonic_Ms;
                   Win_Cnt       := 0;
                   First_Persist := True;
-                  Monitor.Filter.Reset (Filter);
+                  Filter.Reset;
                   Monitor.Events.Notify_Connection
                     (Ev_Rec, True, Monitor.Time.Now_Ms, Monitor.Time.Monotonic_Ms, Ev_Buf, Ev_Cnt);
                   Push_Emitted;
@@ -629,7 +629,7 @@ package body Monitor.Modbus_Kostal is
                               S.AC_Frequency_Hz  := 0.0;
                            end if;
 
-                           Monitor.Filter.Update (Filter, S, Now_M, Filter_Tau_Ms, Filtered);
+                           Filter.Update (S, Now_M, Filter_Tau_Ms, Filtered);
 
                            Persist := First_Persist
                              or else DB_Interval_Ms <= Interval_Ms
@@ -644,7 +644,7 @@ package body Monitor.Modbus_Kostal is
                                     Last_Persist_M := Now_M;
                                  end if;
                               end if;
-                              Monitor.Filter.Attach_And_Reset_Window (Filter, Filtered);
+                              Filter.Attach_And_Reset_Window (Filtered);
                            end if;
 
                            Monitor.State.Live_State.Push_Inverter (Filtered, Persist => Persist);

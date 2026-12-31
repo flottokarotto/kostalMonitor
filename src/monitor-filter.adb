@@ -8,6 +8,10 @@ package body Monitor.Filter is
 
    use type Interfaces.Integer_64;
 
+   -------------------
+   -- Compute_Alpha --
+   -------------------
+
    function Compute_Alpha
      (Dt_Ms  : Interfaces.Integer_64;
       Tau_Ms : Positive) return Long_Float
@@ -24,119 +28,168 @@ package body Monitor.Filter is
       return 1.0 - Ada.Numerics.Long_Elementary_Functions.Exp (-Ratio);
    end Compute_Alpha;
 
-   function Step
-     (Prev    : Float;
-      Raw_Val : Float;
-      Alpha   : Long_Float) return Float
+   -----------------
+   -- PT1_Channel --
+   -----------------
+
+   procedure Reset (Self : in out PT1_Channel) is
+   begin
+      Self.Initialized := False;
+      Self.State       := 0.0;
+   end Reset;
+
+   function Is_Initialized (Self : PT1_Channel) return Boolean is
+     (Self.Initialized);
+
+   function Value (Self : PT1_Channel) return Float is
+     (if Self.Initialized then Float (Self.State) else 0.0);
+
+   procedure Step
+     (Self   : in out PT1_Channel;
+      Raw    : Float;
+      Alpha  : Long_Float;
+      Output : out Float)
    is
    begin
-      if not Raw_Val'Valid then
-         return Prev;
+      if not Raw'Valid then
+         Output := Value (Self);
+         return;
       end if;
-      if not Prev'Valid then
-         return Raw_Val;
+
+      if not Self.Initialized or else Alpha >= 1.0 then
+         Self.State       := Long_Float (Raw);
+         Self.Initialized := True;
+      elsif Alpha > 0.0 then
+         Self.State := Self.State + Alpha * (Long_Float (Raw) - Self.State);
       end if;
-      return Float
-        (Long_Float (Prev) + Alpha * (Long_Float (Raw_Val) - Long_Float (Prev)));
+
+      Output := Float (Self.State);
    end Step;
 
-   procedure Filter_Phase
-     (Prev    : in out Phase_Reading;
-      Raw     : Phase_Reading;
-      Alpha   : Long_Float)
+   procedure Update
+     (Self   : in out PT1_Channel;
+      Raw    : Float;
+      Dt_Ms  : Interfaces.Integer_64;
+      Tau_Ms : Natural;
+      Output : out Float)
    is
+      Alpha : constant Long_Float :=
+        (if Tau_Ms = 0 then 1.0 else Compute_Alpha (Dt_Ms, Tau_Ms));
    begin
-      Prev.Power_W   := Step (Prev.Power_W, Raw.Power_W, Alpha);
-      Prev.Voltage_V := Step (Prev.Voltage_V, Raw.Voltage_V, Alpha);
-      Prev.Current_A := Step (Prev.Current_A, Raw.Current_A, Alpha);
-      Prev.VA        := Step (Prev.VA, Raw.VA, Alpha);
-      Prev.VAR       := Step (Prev.VAR, Raw.VAR, Alpha);
-      Prev.PF        := Step (Prev.PF, Raw.PF, Alpha);
-   end Filter_Phase;
+      Self.Step (Raw, Alpha, Output);
+   end Update;
 
-   procedure Accumulate_Voltage
-     (Has_V : in out Boolean;
-      V_Min : in out Float;
-      V_Max : in out Float;
-      V1, V2, V3 : Float)
-   is
+   ------------------
+   -- Window_Range --
+   ------------------
+
+   procedure Reset_Range (R : in out Window_Range) is
+   begin
+      R.Has_Value := False;
+      R.Min_Val   := 0.0;
+      R.Max_Val   := 0.0;
+   end Reset_Range;
+
+   procedure Observe_Range (R : in out Window_Range; Val : Float) is
+   begin
+      if not Val'Valid then
+         return;
+      end if;
+      if not R.Has_Value then
+         R.Min_Val   := Val;
+         R.Max_Val   := Val;
+         R.Has_Value := True;
+      else
+         if Val < R.Min_Val then R.Min_Val := Val; end if;
+         if Val > R.Max_Val then R.Max_Val := Val; end if;
+      end if;
+   end Observe_Range;
+
+   procedure Observe_Voltages (R : in out Window_Range; V1, V2, V3 : Float) is
       Vs : constant array (1 .. 3) of Float := [V1, V2, V3];
    begin
       for V of Vs loop
          if V'Valid and then V > 50.0 and then V <= 1000.0 then
-            if not Has_V then
-               V_Min := V;
-               V_Max := V;
-               Has_V := True;
-            else
-               if V < V_Min then V_Min := V; end if;
-               if V > V_Max then V_Max := V; end if;
-            end if;
+            Observe_Range (R, V);
          end if;
       end loop;
-   end Accumulate_Voltage;
+   end Observe_Voltages;
 
-   procedure Accumulate_Freq
-     (Has_F : in out Boolean;
-      F_Min : in out Float;
-      F_Max : in out Float;
-      Freq  : Float)
-   is
+   procedure Observe_Freq (R : in out Window_Range; Freq : Float) is
    begin
       if Freq'Valid and then Freq > 1.0 and then Freq <= 100.0 then
-         if not Has_F then
-            F_Min := Freq;
-            F_Max := Freq;
-            Has_F := True;
-         else
-            if Freq < F_Min then F_Min := Freq; end if;
-            if Freq > F_Max then F_Max := Freq; end if;
-         end if;
+         Observe_Range (R, Freq);
       end if;
-   end Accumulate_Freq;
+   end Observe_Freq;
 
-   procedure Accumulate_Inv_Window (F : in out Inverter_PT1; Raw : Inverter_Sample) is
-      PV_W : constant Float := Float'Max (0.0, (if Raw.DC_Power_W'Valid then Raw.DC_Power_W else 0.0));
-      AC_W : constant Float := Float'Max (0.0, (if Raw.AC_Power_W'Valid then Raw.AC_Power_W else 0.0));
+   ---------------
+   -- Phase_PT1 --
+   ---------------
+
+   procedure Reset_Phase (P : in out Phase_PT1) is
+   begin
+      P.Power_W.Reset;
+      P.Voltage_V.Reset;
+      P.Current_A.Reset;
+      P.VA.Reset;
+      P.VAR.Reset;
+      P.PF.Reset;
+   end Reset_Phase;
+
+   procedure Step_Phase
+     (P      : in out Phase_PT1;
+      Raw    : Phase_Reading;
+      Alpha  : Long_Float;
+      Output : out Phase_Reading)
+   is
+   begin
+      P.Power_W.Step (Raw.Power_W, Alpha, Output.Power_W);
+      P.Voltage_V.Step (Raw.Voltage_V, Alpha, Output.Voltage_V);
+      P.Current_A.Step (Raw.Current_A, Alpha, Output.Current_A);
+      P.VA.Step (Raw.VA, Alpha, Output.VA);
+      P.VAR.Step (Raw.VAR, Alpha, Output.VAR);
+      P.PF.Step (Raw.PF, Alpha, Output.PF);
+   end Step_Phase;
+
+   --------------
+   -- MPPT_PT1 --
+   --------------
+
+   procedure Reset_MPPT (M : in out MPPT_PT1) is
+   begin
+      M.String_ID := 0;
+      M.Voltage_V.Reset;
+      M.Current_A.Reset;
+      M.Power_W.Reset;
+   end Reset_MPPT;
+
+   procedure Step_MPPT
+     (M      : in out MPPT_PT1;
+      Raw    : MPPT_String_Data;
+      Alpha  : Long_Float;
+      Output : out MPPT_String_Data)
+   is
    begin
       if not Raw.Valid then
+         Reset_MPPT (M);
+         Output := Raw;
          return;
       end if;
-      if not F.Win_Has then
-         F.Win_Peak_PV_W := PV_W;
-         F.Win_Peak_AC_W := AC_W;
-         F.Win_Has       := True;
-      else
-         if PV_W > F.Win_Peak_PV_W then F.Win_Peak_PV_W := PV_W; end if;
-         if AC_W > F.Win_Peak_AC_W then F.Win_Peak_AC_W := AC_W; end if;
-      end if;
-      if Raw.Has_Grid_Metrics then
-         Accumulate_Voltage
-           (F.Win_Has_V, F.Win_V_Min_V, F.Win_V_Max_V,
-            Raw.AC_Voltage_L1_V, Raw.AC_Voltage_L2_V, Raw.AC_Voltage_L3_V);
-         Accumulate_Freq (F.Win_Has_F, F.Win_F_Min_Hz, F.Win_F_Max_Hz, Raw.AC_Frequency_Hz);
-      end if;
-   end Accumulate_Inv_Window;
 
-   procedure Accumulate_KSEM_Window (F : in out KSEM_PT1; Raw : KSEM_Sample) is
-      Grid_W : constant Float := (if Raw.Total_Power_W'Valid then Raw.Total_Power_W else 0.0);
-   begin
-      if not Raw.Valid then
-         return;
+      if M.String_ID /= Raw.String_ID then
+         M.String_ID := Raw.String_ID;
+         M.Voltage_V.Reset;
+         M.Current_A.Reset;
+         M.Power_W.Reset;
       end if;
-      if not F.Win_Has then
-         F.Win_Max_Grid_W := Grid_W;
-         F.Win_Min_Grid_W := Grid_W;
-         F.Win_Has        := True;
-      else
-         if Grid_W > F.Win_Max_Grid_W then F.Win_Max_Grid_W := Grid_W; end if;
-         if Grid_W < F.Win_Min_Grid_W then F.Win_Min_Grid_W := Grid_W; end if;
-      end if;
-      Accumulate_Voltage
-        (F.Win_Has_V, F.Win_V_Min_V, F.Win_V_Max_V,
-         Raw.L1.Voltage_V, Raw.L2.Voltage_V, Raw.L3.Voltage_V);
-      Accumulate_Freq (F.Win_Has_F, F.Win_F_Min_Hz, F.Win_F_Max_Hz, Raw.Frequency_Hz);
-   end Accumulate_KSEM_Window;
+
+      Output.String_ID := Raw.String_ID;
+      Output.State     := Raw.State;
+      Output.Valid     := Raw.Valid;
+      M.Voltage_V.Step (Raw.Voltage_V, Alpha, Output.Voltage_V);
+      M.Current_A.Step (Raw.Current_A, Alpha, Output.Current_A);
+      M.Power_W.Step (Raw.Power_W, Alpha, Output.Power_W);
+   end Step_MPPT;
 
    -----------
    -- Reset --
@@ -144,34 +197,60 @@ package body Monitor.Filter is
 
    procedure Reset (F : in out Inverter_PT1) is
    begin
-      F.Initialized   := False;
-      F.Last_M        := 0;
-      F.State         := (others => <>);
-      F.Win_Has       := False;
-      F.Win_Peak_PV_W := 0.0;
-      F.Win_Peak_AC_W := 0.0;
-      F.Win_Has_V     := False;
-      F.Win_V_Min_V   := 0.0;
-      F.Win_V_Max_V   := 0.0;
-      F.Win_Has_F     := False;
-      F.Win_F_Min_Hz  := 0.0;
-      F.Win_F_Max_Hz  := 0.0;
+      F.Initialized := False;
+      F.Last_M      := 0;
+      F.AC_Power_W.Reset;
+      F.AC_Voltage_L1_V.Reset;
+      F.AC_Voltage_L2_V.Reset;
+      F.AC_Voltage_L3_V.Reset;
+      F.AC_Current_A.Reset;
+      F.AC_Current_L1_A.Reset;
+      F.AC_Current_L2_A.Reset;
+      F.AC_Current_L3_A.Reset;
+      F.AC_Frequency_Hz.Reset;
+      F.AC_VA.Reset;
+      F.AC_VAR.Reset;
+      F.AC_PF.Reset;
+      F.DC_Power_W.Reset;
+      F.DC_Voltage_V.Reset;
+      F.DC_Current_A.Reset;
+      F.Cabinet_Temp_C.Reset;
+      F.Heatsink_Temp_C.Reset;
+      F.Bat_SOC_Pct.Reset;
+      F.Bat_Power_W.Reset;
+      F.Bat_Voltage_V.Reset;
+      F.Bat_Current_A.Reset;
+      F.Bat_SOH_Pct.Reset;
+      F.Bat_Cell_V_Min.Reset;
+      F.Bat_Cell_V_Max.Reset;
+      F.Bat_Cell_V_Avg.Reset;
+      for I in F.MPPT'Range loop
+         Reset_MPPT (F.MPPT (I));
+      end loop;
+      Reset_Range (F.Win_PV);
+      Reset_Range (F.Win_AC);
+      Reset_Range (F.Win_V);
+      Reset_Range (F.Win_F);
    end Reset;
 
    procedure Reset (F : in out KSEM_PT1) is
    begin
-      F.Initialized    := False;
-      F.Last_M         := 0;
-      F.State          := (others => <>);
-      F.Win_Has        := False;
-      F.Win_Max_Grid_W := 0.0;
-      F.Win_Min_Grid_W := 0.0;
-      F.Win_Has_V      := False;
-      F.Win_V_Min_V    := 0.0;
-      F.Win_V_Max_V    := 0.0;
-      F.Win_Has_F      := False;
-      F.Win_F_Min_Hz   := 0.0;
-      F.Win_F_Max_Hz   := 0.0;
+      F.Initialized := False;
+      F.Last_M      := 0;
+      F.Total_Power_W.Reset;
+      F.Voltage_LN_V.Reset;
+      F.Voltage_LL_V.Reset;
+      F.Total_Current_A.Reset;
+      F.Frequency_Hz.Reset;
+      F.Total_VA.Reset;
+      F.Total_VAR.Reset;
+      F.Total_PF.Reset;
+      Reset_Phase (F.L1);
+      Reset_Phase (F.L2);
+      Reset_Phase (F.L3);
+      Reset_Range (F.Win_Grid);
+      Reset_Range (F.Win_V);
+      Reset_Range (F.Win_F);
    end Reset;
 
    ------------
@@ -187,113 +266,80 @@ package body Monitor.Filter is
    is
       Alpha : Long_Float;
    begin
-      Accumulate_Inv_Window (F, Raw);
+      Filtered := Raw;
+      Filtered.Has_Raw_Extrema := False;
 
-      if Tau_Ms = 0 or else not Raw.Valid then
-         F.State                 := Raw;
-         F.State.Has_Raw_Extrema := False;
-         F.Last_M                := Now_M;
-         F.Initialized           := Raw.Valid;
-         Filtered                := F.State;
+      if not Raw.Valid then
+         F.Last_M      := Now_M;
+         F.Initialized := False;
          return;
       end if;
 
-      if not F.Initialized then
-         F.State                 := Raw;
-         F.State.Has_Raw_Extrema := False;
-         F.Last_M                := Now_M;
-         F.Initialized           := True;
-         Filtered                := F.State;
-         return;
+      --  Track raw pre-PT1 window extrema for permanent rollups
+      Observe_Range (F.Win_PV, Float'Max (0.0, (if Raw.DC_Power_W'Valid then Raw.DC_Power_W else 0.0)));
+      Observe_Range (F.Win_AC, Float'Max (0.0, (if Raw.AC_Power_W'Valid then Raw.AC_Power_W else 0.0)));
+      if Raw.Has_Grid_Metrics then
+         Observe_Voltages (F.Win_V, Raw.AC_Voltage_L1_V, Raw.AC_Voltage_L2_V, Raw.AC_Voltage_L3_V);
+         Observe_Freq (F.Win_F, Raw.AC_Frequency_Hz);
       end if;
 
-      Alpha := Compute_Alpha (Now_M - F.Last_M, Tau_Ms);
+      if Tau_Ms = 0 or else not F.Initialized then
+         Alpha         := 1.0;
+         F.Initialized := True;
+      else
+         Alpha := Compute_Alpha (Now_M - F.Last_M, Tau_Ms);
+      end if;
       F.Last_M := Now_M;
 
       --  PT1-filtered analog instantaneous quantities
-      F.State.AC_Power_W      := Step (F.State.AC_Power_W, Raw.AC_Power_W, Alpha);
-      if Raw.Has_Grid_Metrics and then F.State.Has_Grid_Metrics then
-         F.State.AC_Voltage_L1_V := Step (F.State.AC_Voltage_L1_V, Raw.AC_Voltage_L1_V, Alpha);
-         F.State.AC_Voltage_L2_V := Step (F.State.AC_Voltage_L2_V, Raw.AC_Voltage_L2_V, Alpha);
-         F.State.AC_Voltage_L3_V := Step (F.State.AC_Voltage_L3_V, Raw.AC_Voltage_L3_V, Alpha);
-         F.State.AC_Frequency_Hz := Step (F.State.AC_Frequency_Hz, Raw.AC_Frequency_Hz, Alpha);
+      F.AC_Power_W.Step (Raw.AC_Power_W, Alpha, Filtered.AC_Power_W);
+      if Raw.Has_Grid_Metrics then
+         F.AC_Voltage_L1_V.Step (Raw.AC_Voltage_L1_V, Alpha, Filtered.AC_Voltage_L1_V);
+         F.AC_Voltage_L2_V.Step (Raw.AC_Voltage_L2_V, Alpha, Filtered.AC_Voltage_L2_V);
+         F.AC_Voltage_L3_V.Step (Raw.AC_Voltage_L3_V, Alpha, Filtered.AC_Voltage_L3_V);
+         F.AC_Frequency_Hz.Step (Raw.AC_Frequency_Hz, Alpha, Filtered.AC_Frequency_Hz);
       else
-         F.State.AC_Voltage_L1_V := Raw.AC_Voltage_L1_V;
-         F.State.AC_Voltage_L2_V := Raw.AC_Voltage_L2_V;
-         F.State.AC_Voltage_L3_V := Raw.AC_Voltage_L3_V;
-         F.State.AC_Frequency_Hz := Raw.AC_Frequency_Hz;
+         F.AC_Voltage_L1_V.Reset;
+         F.AC_Voltage_L2_V.Reset;
+         F.AC_Voltage_L3_V.Reset;
+         F.AC_Frequency_Hz.Reset;
       end if;
-      F.State.AC_Current_A    := Step (F.State.AC_Current_A, Raw.AC_Current_A, Alpha);
-      F.State.AC_Current_L1_A := Step (F.State.AC_Current_L1_A, Raw.AC_Current_L1_A, Alpha);
-      F.State.AC_Current_L2_A := Step (F.State.AC_Current_L2_A, Raw.AC_Current_L2_A, Alpha);
-      F.State.AC_Current_L3_A := Step (F.State.AC_Current_L3_A, Raw.AC_Current_L3_A, Alpha);
-      F.State.AC_VA           := Step (F.State.AC_VA, Raw.AC_VA, Alpha);
-      F.State.AC_VAR          := Step (F.State.AC_VAR, Raw.AC_VAR, Alpha);
-      F.State.AC_PF           := Step (F.State.AC_PF, Raw.AC_PF, Alpha);
-      F.State.DC_Power_W      := Step (F.State.DC_Power_W, Raw.DC_Power_W, Alpha);
-      F.State.DC_Voltage_V    := Step (F.State.DC_Voltage_V, Raw.DC_Voltage_V, Alpha);
-      F.State.DC_Current_A    := Step (F.State.DC_Current_A, Raw.DC_Current_A, Alpha);
-      F.State.Cabinet_Temp_C  := Step (F.State.Cabinet_Temp_C, Raw.Cabinet_Temp_C, Alpha);
-      F.State.Heatsink_Temp_C := Step (F.State.Heatsink_Temp_C, Raw.Heatsink_Temp_C, Alpha);
+      F.AC_Current_A.Step (Raw.AC_Current_A, Alpha, Filtered.AC_Current_A);
+      F.AC_Current_L1_A.Step (Raw.AC_Current_L1_A, Alpha, Filtered.AC_Current_L1_A);
+      F.AC_Current_L2_A.Step (Raw.AC_Current_L2_A, Alpha, Filtered.AC_Current_L2_A);
+      F.AC_Current_L3_A.Step (Raw.AC_Current_L3_A, Alpha, Filtered.AC_Current_L3_A);
+      F.AC_VA.Step (Raw.AC_VA, Alpha, Filtered.AC_VA);
+      F.AC_VAR.Step (Raw.AC_VAR, Alpha, Filtered.AC_VAR);
+      F.AC_PF.Step (Raw.AC_PF, Alpha, Filtered.AC_PF);
+      F.DC_Power_W.Step (Raw.DC_Power_W, Alpha, Filtered.DC_Power_W);
+      F.DC_Voltage_V.Step (Raw.DC_Voltage_V, Alpha, Filtered.DC_Voltage_V);
+      F.DC_Current_A.Step (Raw.DC_Current_A, Alpha, Filtered.DC_Current_A);
+      F.Cabinet_Temp_C.Step (Raw.Cabinet_Temp_C, Alpha, Filtered.Cabinet_Temp_C);
+      F.Heatsink_Temp_C.Step (Raw.Heatsink_Temp_C, Alpha, Filtered.Heatsink_Temp_C);
 
-      --  Battery analog fields (cold-start when storage first appears)
-      if Raw.Has_Storage and then F.State.Has_Storage then
-         F.State.Bat_SOC_Pct    := Step (F.State.Bat_SOC_Pct, Raw.Bat_SOC_Pct, Alpha);
-         F.State.Bat_Power_W    := Step (F.State.Bat_Power_W, Raw.Bat_Power_W, Alpha);
-         F.State.Bat_Voltage_V  := Step (F.State.Bat_Voltage_V, Raw.Bat_Voltage_V, Alpha);
-         F.State.Bat_Current_A  := Step (F.State.Bat_Current_A, Raw.Bat_Current_A, Alpha);
-         F.State.Bat_SOH_Pct    := Step (F.State.Bat_SOH_Pct, Raw.Bat_SOH_Pct, Alpha);
-         F.State.Bat_Cell_V_Min := Step (F.State.Bat_Cell_V_Min, Raw.Bat_Cell_V_Min, Alpha);
-         F.State.Bat_Cell_V_Max := Step (F.State.Bat_Cell_V_Max, Raw.Bat_Cell_V_Max, Alpha);
-         F.State.Bat_Cell_V_Avg := Step (F.State.Bat_Cell_V_Avg, Raw.Bat_Cell_V_Avg, Alpha);
+      if Raw.Has_Storage then
+         F.Bat_SOC_Pct.Step (Raw.Bat_SOC_Pct, Alpha, Filtered.Bat_SOC_Pct);
+         F.Bat_Power_W.Step (Raw.Bat_Power_W, Alpha, Filtered.Bat_Power_W);
+         F.Bat_Voltage_V.Step (Raw.Bat_Voltage_V, Alpha, Filtered.Bat_Voltage_V);
+         F.Bat_Current_A.Step (Raw.Bat_Current_A, Alpha, Filtered.Bat_Current_A);
+         F.Bat_SOH_Pct.Step (Raw.Bat_SOH_Pct, Alpha, Filtered.Bat_SOH_Pct);
+         F.Bat_Cell_V_Min.Step (Raw.Bat_Cell_V_Min, Alpha, Filtered.Bat_Cell_V_Min);
+         F.Bat_Cell_V_Max.Step (Raw.Bat_Cell_V_Max, Alpha, Filtered.Bat_Cell_V_Max);
+         F.Bat_Cell_V_Avg.Step (Raw.Bat_Cell_V_Avg, Alpha, Filtered.Bat_Cell_V_Avg);
       else
-         F.State.Bat_SOC_Pct    := Raw.Bat_SOC_Pct;
-         F.State.Bat_Power_W    := Raw.Bat_Power_W;
-         F.State.Bat_Voltage_V  := Raw.Bat_Voltage_V;
-         F.State.Bat_Current_A  := Raw.Bat_Current_A;
-         F.State.Bat_SOH_Pct    := Raw.Bat_SOH_Pct;
-         F.State.Bat_Cell_V_Min := Raw.Bat_Cell_V_Min;
-         F.State.Bat_Cell_V_Max := Raw.Bat_Cell_V_Max;
-         F.State.Bat_Cell_V_Avg := Raw.Bat_Cell_V_Avg;
+         F.Bat_SOC_Pct.Reset;
+         F.Bat_Power_W.Reset;
+         F.Bat_Voltage_V.Reset;
+         F.Bat_Current_A.Reset;
+         F.Bat_SOH_Pct.Reset;
+         F.Bat_Cell_V_Min.Reset;
+         F.Bat_Cell_V_Max.Reset;
+         F.Bat_Cell_V_Avg.Reset;
       end if;
 
-      --  MPPT string channels
-      for I in 1 .. Max_MPPT_Strings loop
-         if Raw.MPPT_Strings (I).Valid
-           and then F.State.MPPT_Strings (I).Valid
-           and then Raw.MPPT_Strings (I).String_ID = F.State.MPPT_Strings (I).String_ID
-         then
-            F.State.MPPT_Strings (I).Voltage_V :=
-              Step (F.State.MPPT_Strings (I).Voltage_V, Raw.MPPT_Strings (I).Voltage_V, Alpha);
-            F.State.MPPT_Strings (I).Current_A :=
-              Step (F.State.MPPT_Strings (I).Current_A, Raw.MPPT_Strings (I).Current_A, Alpha);
-            F.State.MPPT_Strings (I).Power_W :=
-              Step (F.State.MPPT_Strings (I).Power_W, Raw.MPPT_Strings (I).Power_W, Alpha);
-            F.State.MPPT_Strings (I).State := Raw.MPPT_Strings (I).State;
-         else
-            F.State.MPPT_Strings (I) := Raw.MPPT_Strings (I);
-         end if;
+      for I in F.MPPT'Range loop
+         Step_MPPT (F.MPPT (I), Raw.MPPT_Strings (I), Alpha, Filtered.MPPT_Strings (I));
       end loop;
-
-      --  Raw pass-through fields (never PT1-filtered)
-      F.State.Ts_Ms            := Raw.Ts_Ms;
-      F.State.AC_Energy_Wh     := Raw.AC_Energy_Wh;
-      F.State.Op_State         := Raw.Op_State;
-      F.State.Has_Grid_Metrics := Raw.Has_Grid_Metrics;
-      F.State.Has_Storage      := Raw.Has_Storage;
-      F.State.Bat_Cycles       := Raw.Bat_Cycles;
-      F.State.Bat_Status       := Raw.Bat_Status;
-      F.State.Bat_Alarm        := Raw.Bat_Alarm;
-      F.State.Inv_Events_1     := Raw.Inv_Events_1;
-      F.State.Inv_Vendor_Evt_1 := Raw.Inv_Vendor_Evt_1;
-      F.State.MPPT_Events      := Raw.MPPT_Events;
-      F.State.Bat_Events_1     := Raw.Bat_Events_1;
-      F.State.MPPT_Count       := Raw.MPPT_Count;
-      F.State.Has_Raw_Extrema  := False;
-      F.State.RTT_Ms           := Raw.RTT_Ms;
-      F.State.Valid            := Raw.Valid;
-
-      Filtered := F.State;
    end Update;
 
    procedure Update
@@ -305,52 +351,40 @@ package body Monitor.Filter is
    is
       Alpha : Long_Float;
    begin
-      Accumulate_KSEM_Window (F, Raw);
+      Filtered := Raw;
+      Filtered.Has_Raw_Extrema := False;
 
-      if Tau_Ms = 0 or else not Raw.Valid then
-         F.State                 := Raw;
-         F.State.Has_Raw_Extrema := False;
-         F.Last_M                := Now_M;
-         F.Initialized           := Raw.Valid;
-         Filtered                := F.State;
+      if not Raw.Valid then
+         F.Last_M      := Now_M;
+         F.Initialized := False;
          return;
       end if;
 
-      if not F.Initialized then
-         F.State                 := Raw;
-         F.State.Has_Raw_Extrema := False;
-         F.Last_M                := Now_M;
-         F.Initialized           := True;
-         Filtered                := F.State;
-         return;
-      end if;
+      --  Track raw pre-PT1 window extrema for permanent rollups
+      Observe_Range (F.Win_Grid, (if Raw.Total_Power_W'Valid then Raw.Total_Power_W else 0.0));
+      Observe_Voltages (F.Win_V, Raw.L1.Voltage_V, Raw.L2.Voltage_V, Raw.L3.Voltage_V);
+      Observe_Freq (F.Win_F, Raw.Frequency_Hz);
 
-      Alpha := Compute_Alpha (Now_M - F.Last_M, Tau_Ms);
+      if Tau_Ms = 0 or else not F.Initialized then
+         Alpha         := 1.0;
+         F.Initialized := True;
+      else
+         Alpha := Compute_Alpha (Now_M - F.Last_M, Tau_Ms);
+      end if;
       F.Last_M := Now_M;
 
       --  PT1-filtered analog instantaneous quantities
-      F.State.Total_Power_W   := Step (F.State.Total_Power_W, Raw.Total_Power_W, Alpha);
-      F.State.Voltage_LN_V    := Step (F.State.Voltage_LN_V, Raw.Voltage_LN_V, Alpha);
-      F.State.Voltage_LL_V    := Step (F.State.Voltage_LL_V, Raw.Voltage_LL_V, Alpha);
-      F.State.Total_Current_A := Step (F.State.Total_Current_A, Raw.Total_Current_A, Alpha);
-      F.State.Frequency_Hz    := Step (F.State.Frequency_Hz, Raw.Frequency_Hz, Alpha);
-      F.State.Total_VA        := Step (F.State.Total_VA, Raw.Total_VA, Alpha);
-      F.State.Total_VAR       := Step (F.State.Total_VAR, Raw.Total_VAR, Alpha);
-      F.State.Total_PF        := Step (F.State.Total_PF, Raw.Total_PF, Alpha);
-      Filter_Phase (F.State.L1, Raw.L1, Alpha);
-      Filter_Phase (F.State.L2, Raw.L2, Alpha);
-      Filter_Phase (F.State.L3, Raw.L3, Alpha);
-
-      --  Raw pass-through fields (never PT1-filtered)
-      F.State.Ts_Ms        := Raw.Ts_Ms;
-      F.State.Total_Exp_Wh := Raw.Total_Exp_Wh;
-      F.State.Total_Imp_Wh := Raw.Total_Imp_Wh;
-      F.State.Meter_Events    := Raw.Meter_Events;
-      F.State.Has_Raw_Extrema := False;
-      F.State.RTT_Ms          := Raw.RTT_Ms;
-      F.State.Valid           := Raw.Valid;
-
-      Filtered := F.State;
+      F.Total_Power_W.Step (Raw.Total_Power_W, Alpha, Filtered.Total_Power_W);
+      F.Voltage_LN_V.Step (Raw.Voltage_LN_V, Alpha, Filtered.Voltage_LN_V);
+      F.Voltage_LL_V.Step (Raw.Voltage_LL_V, Alpha, Filtered.Voltage_LL_V);
+      F.Total_Current_A.Step (Raw.Total_Current_A, Alpha, Filtered.Total_Current_A);
+      F.Frequency_Hz.Step (Raw.Frequency_Hz, Alpha, Filtered.Frequency_Hz);
+      F.Total_VA.Step (Raw.Total_VA, Alpha, Filtered.Total_VA);
+      F.Total_VAR.Step (Raw.Total_VAR, Alpha, Filtered.Total_VAR);
+      F.Total_PF.Step (Raw.Total_PF, Alpha, Filtered.Total_PF);
+      Step_Phase (F.L1, Raw.L1, Alpha, Filtered.L1);
+      Step_Phase (F.L2, Raw.L2, Alpha, Filtered.L2);
+      Step_Phase (F.L3, Raw.L3, Alpha, Filtered.L3);
    end Update;
 
    -----------------------------
@@ -362,20 +396,20 @@ package body Monitor.Filter is
       Sample : in out Inverter_Sample)
    is
    begin
-      if F.Win_Has then
+      if F.Win_PV.Has_Value then
          Sample.Has_Raw_Extrema := True;
-         Sample.Raw_Peak_PV_W   := F.Win_Peak_PV_W;
-         Sample.Raw_Peak_AC_W   := F.Win_Peak_AC_W;
-         if F.Win_Has_V then
-            Sample.Raw_V_Min_V := F.Win_V_Min_V;
-            Sample.Raw_V_Max_V := F.Win_V_Max_V;
+         Sample.Raw_Peak_PV_W   := F.Win_PV.Max_Val;
+         Sample.Raw_Peak_AC_W   := F.Win_AC.Max_Val;
+         if F.Win_V.Has_Value then
+            Sample.Raw_V_Min_V := F.Win_V.Min_Val;
+            Sample.Raw_V_Max_V := F.Win_V.Max_Val;
          else
             Sample.Raw_V_Min_V := 0.0;
             Sample.Raw_V_Max_V := 0.0;
          end if;
-         if F.Win_Has_F then
-            Sample.Raw_F_Min_Hz := F.Win_F_Min_Hz;
-            Sample.Raw_F_Max_Hz := F.Win_F_Max_Hz;
+         if F.Win_F.Has_Value then
+            Sample.Raw_F_Min_Hz := F.Win_F.Min_Val;
+            Sample.Raw_F_Max_Hz := F.Win_F.Max_Val;
          else
             Sample.Raw_F_Min_Hz := 0.0;
             Sample.Raw_F_Max_Hz := 0.0;
@@ -383,15 +417,10 @@ package body Monitor.Filter is
       else
          Sample.Has_Raw_Extrema := False;
       end if;
-      F.Win_Has       := False;
-      F.Win_Peak_PV_W := 0.0;
-      F.Win_Peak_AC_W := 0.0;
-      F.Win_Has_V     := False;
-      F.Win_V_Min_V   := 0.0;
-      F.Win_V_Max_V   := 0.0;
-      F.Win_Has_F     := False;
-      F.Win_F_Min_Hz  := 0.0;
-      F.Win_F_Max_Hz  := 0.0;
+      Reset_Range (F.Win_PV);
+      Reset_Range (F.Win_AC);
+      Reset_Range (F.Win_V);
+      Reset_Range (F.Win_F);
    end Attach_And_Reset_Window;
 
    procedure Attach_And_Reset_Window
@@ -399,20 +428,20 @@ package body Monitor.Filter is
       Sample : in out KSEM_Sample)
    is
    begin
-      if F.Win_Has then
+      if F.Win_Grid.Has_Value then
          Sample.Has_Raw_Extrema := True;
-         Sample.Raw_Max_Grid_W  := F.Win_Max_Grid_W;
-         Sample.Raw_Min_Grid_W  := F.Win_Min_Grid_W;
-         if F.Win_Has_V then
-            Sample.Raw_V_Min_V := F.Win_V_Min_V;
-            Sample.Raw_V_Max_V := F.Win_V_Max_V;
+         Sample.Raw_Max_Grid_W  := F.Win_Grid.Max_Val;
+         Sample.Raw_Min_Grid_W  := F.Win_Grid.Min_Val;
+         if F.Win_V.Has_Value then
+            Sample.Raw_V_Min_V := F.Win_V.Min_Val;
+            Sample.Raw_V_Max_V := F.Win_V.Max_Val;
          else
             Sample.Raw_V_Min_V := 0.0;
             Sample.Raw_V_Max_V := 0.0;
          end if;
-         if F.Win_Has_F then
-            Sample.Raw_F_Min_Hz := F.Win_F_Min_Hz;
-            Sample.Raw_F_Max_Hz := F.Win_F_Max_Hz;
+         if F.Win_F.Has_Value then
+            Sample.Raw_F_Min_Hz := F.Win_F.Min_Val;
+            Sample.Raw_F_Max_Hz := F.Win_F.Max_Val;
          else
             Sample.Raw_F_Min_Hz := 0.0;
             Sample.Raw_F_Max_Hz := 0.0;
@@ -420,15 +449,9 @@ package body Monitor.Filter is
       else
          Sample.Has_Raw_Extrema := False;
       end if;
-      F.Win_Has        := False;
-      F.Win_Max_Grid_W := 0.0;
-      F.Win_Min_Grid_W := 0.0;
-      F.Win_Has_V      := False;
-      F.Win_V_Min_V    := 0.0;
-      F.Win_V_Max_V    := 0.0;
-      F.Win_Has_F      := False;
-      F.Win_F_Min_Hz   := 0.0;
-      F.Win_F_Max_Hz   := 0.0;
+      Reset_Range (F.Win_Grid);
+      Reset_Range (F.Win_V);
+      Reset_Range (F.Win_F);
    end Attach_And_Reset_Window;
 
 end Monitor.Filter;
