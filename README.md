@@ -262,7 +262,7 @@ Every incoming **unfiltered, undecimated** sample is evaluated by `src/monitor-e
 | `--event-temp-high` | `event_temp_high` | `70.0` °C | Inverter cabinet / heatsink (`critical` $+10\text{ °C}$) |
 | `--max-events` | `max_events` | `10000` | FIFO ring-buffer limit (`0` = unlimited) |
 
-Discrete events (`inverter_fault` on SunSpec `Op_State = 7`, `battery_alarm` on Model 802 alarm, and `device_offline` on connection loss) are always logged with severity `critical`.
+Discrete events (`inverter_fault` on SunSpec `Op_State = 7`, `battery_alarm` on Model 802 `Evt1`, and `device_offline` on connection loss) are always logged with severity `critical`. Active hardware event bitfields from **SunSpec Models `103` (`Evt1`/`EvtVnd1`), `160` (`Evt`), `802` (`Evt1`), and `203` (`Evt`)** are decoded inside the existing coalesced Modbus reads (zero extra round-trips) into named channels (e.g., `grid_disconnect`, `input_over_voltage`, `under_voltage`, `over_voltage`) and exposed on `/metrics` as `kostal_sunspec_event_flags`.
 
 ## Hardware & SunSpec Measurement Notes
 

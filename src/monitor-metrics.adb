@@ -150,6 +150,18 @@ package body Monitor.Metrics is
          "Number of currently active raw power-quality or system events.", "gauge");
       Add_Sample (Buf, "kostal_events_active", "", Fmt_Int (Snap.Active_Events));
 
+      Add_Header
+        (Buf, "kostal_sunspec_event_flags",
+         "Active SunSpec hardware event bitfield mask (0 = nominal).", "gauge");
+      Add_Sample (Buf, "kostal_sunspec_event_flags", "source=""inverter""",
+                  Fmt_U64 (Unsigned_64 (Inv.Inv_Events_1 or Inv.Inv_Vendor_Evt_1)));
+      Add_Sample (Buf, "kostal_sunspec_event_flags", "source=""mppt""",
+                  Fmt_U64 (Unsigned_64 (Inv.MPPT_Events)));
+      Add_Sample (Buf, "kostal_sunspec_event_flags", "source=""battery""",
+                  Fmt_U64 (Unsigned_64 (Inv.Bat_Events_1)));
+      Add_Sample (Buf, "kostal_sunspec_event_flags", "source=""ksem""",
+                  Fmt_U64 (Unsigned_64 (K.Meter_Events)));
+
       --  2. Poller Health & Latency
       Add_Header (Buf, "kostal_poller_enabled", "1 if device poller is enabled.", "gauge");
       Add_Sample (Buf, "kostal_poller_enabled", "device=""inverter""",

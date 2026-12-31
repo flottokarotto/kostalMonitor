@@ -232,6 +232,9 @@ export interface Translations {
   evTypeBatteryAlarm: string;
   evTypeDeviceOffline: string;
   evTypeDemoCapture: string;
+  evTypeSunSpecInverter: string;
+  evTypeSunSpecMppt: string;
+  evTypeSunSpecMeter: string;
   eventsDemoBtn: string;
   eventsDemoRecording: string;
 
@@ -499,6 +502,9 @@ const DE: Translations = {
   evTypeBatteryAlarm: 'Batterie-Alarm',
   evTypeDeviceOffline: 'Gerät offline',
   evTypeDemoCapture: 'Demo-Aufnahme',
+  evTypeSunSpecInverter: 'WR-SunSpec-Ereignis',
+  evTypeSunSpecMppt: 'MPPT-SunSpec-Ereignis',
+  evTypeSunSpecMeter: 'KSEM-SunSpec-Ereignis',
   eventsDemoBtn: 'Demo-Waveform',
   eventsDemoRecording: 'Nehme auf (~5 s)...',
 
@@ -765,6 +771,9 @@ const EN: Translations = {
   evTypeBatteryAlarm: 'Battery alarm',
   evTypeDeviceOffline: 'Device offline',
   evTypeDemoCapture: 'Demo capture',
+  evTypeSunSpecInverter: 'Inverter SunSpec event',
+  evTypeSunSpecMppt: 'MPPT SunSpec event',
+  evTypeSunSpecMeter: 'Meter SunSpec event',
   eventsDemoBtn: 'Demo Waveform',
   eventsDemoRecording: 'Recording (~5 s)...',
 

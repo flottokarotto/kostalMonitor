@@ -175,10 +175,14 @@ package body Monitor.Filter is
       F.State.Op_State         := Raw.Op_State;
       F.State.Has_Grid_Metrics := Raw.Has_Grid_Metrics;
       F.State.Has_Storage      := Raw.Has_Storage;
-      F.State.Bat_Cycles   := Raw.Bat_Cycles;
-      F.State.Bat_Status   := Raw.Bat_Status;
-      F.State.Bat_Alarm    := Raw.Bat_Alarm;
-      F.State.MPPT_Count   := Raw.MPPT_Count;
+      F.State.Bat_Cycles       := Raw.Bat_Cycles;
+      F.State.Bat_Status       := Raw.Bat_Status;
+      F.State.Bat_Alarm        := Raw.Bat_Alarm;
+      F.State.Inv_Events_1     := Raw.Inv_Events_1;
+      F.State.Inv_Vendor_Evt_1 := Raw.Inv_Vendor_Evt_1;
+      F.State.MPPT_Events      := Raw.MPPT_Events;
+      F.State.Bat_Events_1     := Raw.Bat_Events_1;
+      F.State.MPPT_Count       := Raw.MPPT_Count;
       F.State.RTT_Ms       := Raw.RTT_Ms;
       F.State.Valid        := Raw.Valid;
 
@@ -230,6 +234,7 @@ package body Monitor.Filter is
       F.State.Ts_Ms        := Raw.Ts_Ms;
       F.State.Total_Exp_Wh := Raw.Total_Exp_Wh;
       F.State.Total_Imp_Wh := Raw.Total_Imp_Wh;
+      F.State.Meter_Events := Raw.Meter_Events;
       F.State.RTT_Ms       := Raw.RTT_Ms;
       F.State.Valid        := Raw.Valid;
 

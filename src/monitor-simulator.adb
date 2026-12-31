@@ -300,6 +300,7 @@ package body Monitor.Simulator is
          Regs (B + 36) := Not_Implemented_Int16;
          Regs (B + 37) := To_Reg_I16 (-1);
          Regs (B + 38) := (if Dist.Inverter_Fault then 7 else 4);  --  Fault / Running (MPPT)
+         Write_U32 (Regs, B + 40, (if Dist.Inverter_Fault then 16#0000_0010# else 0));
 
          --  Model 124 (starts at 122)
          Regs (122 + 2)  := To_Reg_U16 (6000);
@@ -504,6 +505,11 @@ package body Monitor.Simulator is
          Write_U32 (Regs, B + 50, Unsigned_32 (Integer (Imp_Wh * 0.33)));
          Write_U32 (Regs, B + 52, Unsigned_32 (Integer (Imp_Wh * 0.33)));
          Regs (B + 54) := To_Reg_I16 (0);
+         Write_U32
+           (Regs, B + 105,
+            (if Dist.Scenario = 1 then 16#0000_0040#
+             elsif Dist.Scenario = 2 then 16#0000_0008#
+             else 0));
       end Update;
 
       procedure Read

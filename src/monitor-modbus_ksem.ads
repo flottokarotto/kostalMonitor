@@ -10,6 +10,7 @@ package Monitor.Modbus_KSEM is
    type Discovery_Info is record
       Meter_Addr     : Ada_Modbus.Register_Address := 0;
       Meter_Model_Id : Natural := 0;
+      Meter_Len      : Natural := 0;
       Meta           : Device_Metadata;
    end record;
 

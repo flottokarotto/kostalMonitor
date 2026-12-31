@@ -50,6 +50,9 @@ function eventTypeLabel(type: string, t: Translations): string {
     case 'battery_alarm': return t.evTypeBatteryAlarm;
     case 'device_offline': return t.evTypeDeviceOffline;
     case 'demo_capture': return t.evTypeDemoCapture;
+    case 'sunspec_inverter_event': return t.evTypeSunSpecInverter;
+    case 'sunspec_mppt_event': return t.evTypeSunSpecMppt;
+    case 'sunspec_meter_event': return t.evTypeSunSpecMeter;
     default: return type;
   }
 }

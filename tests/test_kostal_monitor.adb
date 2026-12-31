@@ -169,6 +169,7 @@ procedure Test_Kostal_Monitor is
                L1              => (-400.0, 230.1, -1.7, 405.0, -30.0, 0.99),
                L2              => (-410.0, 229.9, -1.8, 415.0, -25.0, 0.98),
                L3              => (-390.0, 230.0, -1.7, 395.0, -25.0, 0.99),
+               Meter_Events    => 0,
                RTT_Ms          => 8.0,
                Valid           => True);
          end;
@@ -945,6 +946,66 @@ procedure Test_Kostal_Monitor is
       Assert (Cnt = 3, "Inverter over_temp + fault + battery_alarm emit 3 events");
       Monitor.Database.Upsert_Events (W, Buf (1 .. Cnt));
 
+      --  4b. SunSpec hardware event bitfields (Models 103, 160, 802, 203)
+      Inv := (Ts_Ms          => Base_T + 3500,
+              Cabinet_Temp_C => 40.0,
+              Heatsink_Temp_C => 40.0,
+              Op_State       => 4,
+              Has_Storage    => True,
+              Inv_Events_1   => 16#0000_0010#,
+              MPPT_Events    => 16#0000_0002#,
+              Bat_Events_1   => 16#0000_0008#,
+              Valid          => True,
+              others         => <>);
+      Monitor.Events.Process_Inverter (IR, Inv, 3500, Buf, Cnt);
+      declare
+         Saw_Inv_SF  : Boolean := False;
+         Saw_MPPT_SF : Boolean := False;
+         Saw_Bat_SF  : Boolean := False;
+      begin
+         for I in 1 .. Cnt loop
+            if To_String (Buf (I).Event_Type) = "sunspec_inverter_event"
+              and then To_String (Buf (I).Channel) = "grid_disconnect"
+            then
+               Saw_Inv_SF := True;
+            elsif To_String (Buf (I).Event_Type) = "sunspec_mppt_event"
+              and then To_String (Buf (I).Channel) = "input_over_voltage"
+            then
+               Saw_MPPT_SF := True;
+            elsif To_String (Buf (I).Event_Type) = "battery_alarm"
+              and then To_String (Buf (I).Channel) = "under_voltage"
+            then
+               Saw_Bat_SF := True;
+            end if;
+         end loop;
+         Assert (Saw_Inv_SF and then Saw_MPPT_SF and then Saw_Bat_SF,
+                 "SunSpec 103/160/802 bitfields decode to named channels");
+      end;
+
+      Inv.Inv_Events_1 := 0;
+      Inv.MPPT_Events  := 0;
+      Inv.Bat_Events_1 := 0;
+      Inv.Ts_Ms        := Base_T + 4000;
+      Monitor.Events.Process_Inverter (IR, Inv, 4000, Buf, Cnt);
+      Assert (Cnt >= 3, "Clearing SunSpec 103/160/802 bitfields closes events");
+
+      K.Ts_Ms        := Base_T + 4200;
+      K.L1.Voltage_V := 230.0;
+      K.Meter_Events := 16#0000_0040#;
+      Monitor.Events.Process_KSEM (KR, K, 4200, Buf, Cnt);
+      declare
+         Saw_KSEM_SF : Boolean := False;
+      begin
+         for I in 1 .. Cnt loop
+            if To_String (Buf (I).Event_Type) = "sunspec_meter_event"
+              and then To_String (Buf (I).Channel) = "over_voltage"
+            then
+               Saw_KSEM_SF := True;
+            end if;
+         end loop;
+         Assert (Saw_KSEM_SF, "SunSpec 203 meter event bitfield decodes over_voltage");
+      end;
+
       Monitor.Database.Close_Writer (W);
 
       --  5. Verify SQLite JSON queries, trace endpoint, CSV export, and FIFO eviction
@@ -1546,6 +1607,7 @@ procedure Test_Kostal_Monitor is
                  and then Contains (Out_S, "kostal_grid_import_watthours_total 16210000")
                  and then Contains (Out_S, "kostal_battery_soc_percent 29.0")
                  and then Contains (Out_S, "kostal_mppt_power_watts{string=""2""} 171.0")
+                 and then Contains (Out_S, "kostal_sunspec_event_flags{source=""ksem""} 0")
                  and then Contains (Out_S, "kostal_db_rows{table=""daily""} 7"),
                  "Prometheus includes grid, energy counter, battery, MPPT, and DB metrics");
          Assert (not Contains (Out_S, "kostal_battery_soh_percent")

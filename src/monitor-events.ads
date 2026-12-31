@@ -115,6 +115,13 @@ private
       Start_M : Interfaces.Integer_64 := 0;
    end record;
 
+   type Bitfield_Channel is record
+      Active  : Boolean := False;
+      Mask    : Interfaces.Unsigned_32 := 0;
+      Ev      : Event_Record;
+      Start_M : Interfaces.Integer_64 := 0;
+   end record;
+
    type KSEM_Recorder is record
       Cfg         : Event_Thresholds;
       Post_Points : Positive := 15;
@@ -131,6 +138,7 @@ private
       UF_Grid        : Analog_Channel;
       Demo           : Analog_Channel;
       Demo_Remaining : Natural := 0;
+      Meter_Evt      : Bitfield_Channel;
       Offline        : Discrete_Channel;
       Was_Conn       : Boolean := False;
    end record;
@@ -152,7 +160,9 @@ private
       OF_Grid      : Analog_Channel;
       UF_Grid      : Analog_Channel;
       Fault        : Discrete_Channel;
-      Bat_Alarm    : Discrete_Channel;
+      Inv_Evt      : Bitfield_Channel;
+      MPPT_Evt     : Bitfield_Channel;
+      Bat_Alarm    : Bitfield_Channel;
       Offline      : Discrete_Channel;
       Was_Conn     : Boolean := False;
    end record;

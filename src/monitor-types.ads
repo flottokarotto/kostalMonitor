@@ -69,10 +69,14 @@ package Monitor.Types is
       Bat_Cell_V_Avg  : Float := 0.0;
       Bat_Status      : Natural := 0;
       Bat_Alarm       : Boolean := False;
-      MPPT_Count      : Natural := 0;
-      MPPT_Strings    : MPPT_String_Array := [others => <>];
-      RTT_Ms          : Float := 0.0;
-      Valid           : Boolean := False;
+      MPPT_Count       : Natural := 0;
+      MPPT_Strings     : MPPT_String_Array := [others => <>];
+      Inv_Events_1     : Interfaces.Unsigned_32 := 0;  --  SunSpec Model 103 Evt1
+      Inv_Vendor_Evt_1 : Interfaces.Unsigned_32 := 0;  --  SunSpec Model 103 EvtVnd1
+      MPPT_Events      : Interfaces.Unsigned_32 := 0;  --  SunSpec Model 160 Evt (global + strings)
+      Bat_Events_1     : Interfaces.Unsigned_32 := 0;  --  SunSpec Model 802 Evt1
+      RTT_Ms           : Float := 0.0;
+      Valid            : Boolean := False;
    end record;
 
    type Phase_Reading is record
@@ -99,6 +103,7 @@ package Monitor.Types is
       L1              : Phase_Reading;
       L2              : Phase_Reading;
       L3              : Phase_Reading;
+      Meter_Events    : Interfaces.Unsigned_32 := 0;  --  SunSpec Model 203 Evt
       RTT_Ms          : Float := 0.0;
       Valid           : Boolean := False;
    end record;

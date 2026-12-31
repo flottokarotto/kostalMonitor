@@ -63,6 +63,16 @@ package body Monitor.Modbus_Kostal is
    function Trim_Img (N : Natural) return String is
      (Ada.Strings.Fixed.Trim (N'Image, Ada.Strings.Both));
 
+   function Decode_Bitfield32 (Hi, Lo : Register_Value) return Unsigned_32 is
+      Val : constant Unsigned_32 :=
+        Shift_Left (Unsigned_32 (Hi), 16) or Unsigned_32 (Lo);
+   begin
+      if Val = 16#FFFF_FFFF# then
+         return 0;
+      end if;
+      return Val;
+   end Decode_Bitfield32;
+
    function Read_Regs
      (Ctx      : in out MM.Master_Context;
       Slave    : Unit_Id;
@@ -204,7 +214,7 @@ package body Monitor.Modbus_Kostal is
       Last_St : out Status) return Boolean
    is
       T0     : constant Integer_64 := Monitor.Time.Monotonic_Ms;
-      Count  : constant Natural := Natural'Min (Natural'Max (Info.Inv_Len, 38), 48);
+      Count  : constant Natural := Natural'Min (Natural'Max (Info.Inv_Len, 38), 50);
       Regs   : Register_Array (0 .. Count - 1);
       Tmp_St : Status;
    begin
@@ -289,6 +299,12 @@ package body Monitor.Modbus_Kostal is
          if Is_Implemented (Regs (36)) then
             Sample.Op_State := Natural (Regs (36));
          end if;
+         if Count >= 40 then
+            Sample.Inv_Events_1 := Decode_Bitfield32 (Regs (38), Regs (39));
+         end if;
+         if Count >= 44 then
+            Sample.Inv_Vendor_Evt_1 := Decode_Bitfield32 (Regs (42), Regs (43));
+         end if;
       end;
 
       --  Coalesced single read of Model 160 MPPT (header + up to 4 modules <= 88 regs)
@@ -304,11 +320,16 @@ package body Monitor.Modbus_Kostal is
          begin
             if Read_Regs (Ctx, Unit, Info.MPPT_Addr + MPPT_Reg_DCA_SF, Total_R, MPPT_Buf, Tmp_St) then
                Decode_MPPT_Header (MPPT_Buf (0 .. 7), Header);
-               Sample.MPPT_Count := N_Mod;
+               Sample.MPPT_Count  := N_Mod;
+               Sample.MPPT_Events := Decode_Bitfield32 (MPPT_Buf (4), MPPT_Buf (5));
                for M in 1 .. N_Mod loop
                   declare
                      S_Idx : constant Natural := 8 + (M - 1) * MPPT_Module_Size;
                   begin
+                     if S_Idx + 19 <= MPPT_Buf'Last then
+                        Sample.MPPT_Events := Sample.MPPT_Events
+                          or Decode_Bitfield32 (MPPT_Buf (S_Idx + 18), MPPT_Buf (S_Idx + 19));
+                     end if;
                      Decode_MPPT_Module
                        (MPPT_Buf (S_Idx .. S_Idx + MPPT_Module_Size - 1),
                         Header,
@@ -376,7 +397,8 @@ package body Monitor.Modbus_Kostal is
                Sample.Bat_Cell_V_Min := B_Data.Cell_V_Min;
                Sample.Bat_Cell_V_Max := B_Data.Cell_V_Max;
                Sample.Bat_Cell_V_Avg := B_Data.Cell_V_Avg;
-               Sample.Bat_Alarm      := B_Data.Has_Alarm;
+               Sample.Bat_Events_1   := Decode_Bitfield32 (B_Regs (24), B_Regs (25));
+               Sample.Bat_Alarm      := B_Data.Has_Alarm or else Sample.Bat_Events_1 /= 0;
                if B_Data.Charge_St /= Charge_Off then
                   Sample.Bat_Status := Charge_State'Pos (B_Data.Charge_St);
                elsif Sample.Bat_Power_W > 15.0 then

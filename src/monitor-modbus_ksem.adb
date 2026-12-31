@@ -154,6 +154,7 @@ package body Monitor.Modbus_KSEM is
                     Model_Meter_3P_WYE | Model_Meter_3P_Delta =>
                   Info.Meter_Addr     := M_Start;
                   Info.Meter_Model_Id := M_ID;
+                  Info.Meter_Len      := M_Len;
                when others =>
                   null;
             end case;
@@ -174,6 +175,16 @@ package body Monitor.Modbus_KSEM is
       return True;
    end Discover;
 
+   function Decode_Bitfield32 (Hi, Lo : Register_Value) return Unsigned_32 is
+      Val : constant Unsigned_32 :=
+        Shift_Left (Unsigned_32 (Hi), 16) or Unsigned_32 (Lo);
+   begin
+      if Val = 16#FFFF_FFFF# then
+         return 0;
+      end if;
+      return Val;
+   end Decode_Bitfield32;
+
    function Poll_Once
      (Ctx     : in out MM.Master_Context;
       Unit    : Unit_Id;
@@ -182,7 +193,8 @@ package body Monitor.Modbus_KSEM is
       Last_St : out Status) return Boolean
    is
       T0     : constant Integer_64 := Monitor.Time.Monotonic_Ms;
-      Regs   : Register_Array (0 .. 54);
+      Count  : constant Natural := (if Info.Meter_Len >= 105 then 105 else 55);
+      Regs   : Register_Array (0 .. Count - 1);
       SF     : Meter_Scale_Factors;
       Data   : Meter_Data;
       M_Type : constant Meter_Type := To_Meter_Type (Model_ID (Info.Meter_Model_Id));
@@ -190,13 +202,17 @@ package body Monitor.Modbus_KSEM is
       Sample := (others => <>);
       Sample.Ts_Ms := Monitor.Time.Now_Ms;
 
-      if not Read_Regs (Ctx, Unit, Info.Meter_Addr + 2, 55, Regs, Last_St) then
+      if not Read_Regs (Ctx, Unit, Info.Meter_Addr + 2, Count, Regs, Last_St) then
          return False;
       end if;
 
-      Decode_Meter_Scale_Factors (Regs, SF);
-      Decode_Meter_Totals (Regs, SF, M_Type, Data);
-      Decode_Meter_Phases (Regs, SF, Data);
+      Decode_Meter_Scale_Factors (Regs (0 .. 54), SF);
+      Decode_Meter_Totals (Regs (0 .. 54), SF, M_Type, Data);
+      Decode_Meter_Phases (Regs (0 .. 54), SF, Data);
+
+      if Count >= 105 then
+         Sample.Meter_Events := Decode_Bitfield32 (Regs (103), Regs (104));
+      end if;
 
       Sample.Total_Power_W   := Data.Total_Power;
       Sample.Voltage_LN_V    := Data.Total_Voltage;

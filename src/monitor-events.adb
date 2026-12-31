@@ -10,10 +10,131 @@ with Ada_JSON;
 package body Monitor.Events is
 
    use type Interfaces.Integer_64;
+   use type Interfaces.Unsigned_32;
    use type Interfaces.Unsigned_64;
 
    function Trim_U64 (V : Interfaces.Unsigned_64) return String is
      (Ada.Strings.Fixed.Trim (V'Image, Ada.Strings.Both));
+
+   function Hex_U32 (V : Interfaces.Unsigned_32) return String is
+      Digits_S : constant String := "0123456789ABCDEF";
+      Tmp      : Interfaces.Unsigned_32 := V;
+      Buf      : String (1 .. 8);
+      First    : Positive := 8;
+   begin
+      for I in reverse 1 .. 8 loop
+         Buf (I) := Digits_S (Natural (Tmp and 16#F#) + 1);
+         Tmp := Interfaces.Shift_Right (Tmp, 4);
+         if Buf (I) /= '0' then
+            First := I;
+         end if;
+      end loop;
+      return "0x" & Buf (First .. 8);
+   end Hex_U32;
+
+   procedure Append_Flag (Dest : in out Unbounded_String; Name : String) is
+   begin
+      if Length (Dest) > 0 then
+         Append (Dest, "+");
+      end if;
+      Append (Dest, Name);
+   end Append_Flag;
+
+   function Decode_Inv_Event_Flags
+     (Evt1 : Interfaces.Unsigned_32;
+      Vnd1 : Interfaces.Unsigned_32) return String
+   is
+      Out_S : Unbounded_String;
+   begin
+      if (Evt1 and 16#0001#) /= 0 then Append_Flag (Out_S, "ground_fault"); end if;
+      if (Evt1 and 16#0002#) /= 0 then Append_Flag (Out_S, "dc_over_voltage"); end if;
+      if (Evt1 and 16#0004#) /= 0 then Append_Flag (Out_S, "ac_disconnect"); end if;
+      if (Evt1 and 16#0008#) /= 0 then Append_Flag (Out_S, "dc_disconnect"); end if;
+      if (Evt1 and 16#0010#) /= 0 then Append_Flag (Out_S, "grid_disconnect"); end if;
+      if (Evt1 and 16#0020#) /= 0 then Append_Flag (Out_S, "cabinet_open"); end if;
+      if (Evt1 and 16#0040#) /= 0 then Append_Flag (Out_S, "manual_shutdown"); end if;
+      if (Evt1 and 16#0080#) /= 0 then Append_Flag (Out_S, "over_temp"); end if;
+      if (Evt1 and 16#0100#) /= 0 then Append_Flag (Out_S, "over_frequency"); end if;
+      if (Evt1 and 16#0200#) /= 0 then Append_Flag (Out_S, "under_frequency"); end if;
+      if (Evt1 and 16#0400#) /= 0 then Append_Flag (Out_S, "ac_over_voltage"); end if;
+      if (Evt1 and 16#0800#) /= 0 then Append_Flag (Out_S, "ac_under_voltage"); end if;
+      if (Evt1 and 16#1000#) /= 0 then Append_Flag (Out_S, "blown_string_fuse"); end if;
+      if (Evt1 and 16#2000#) /= 0 then Append_Flag (Out_S, "under_temp"); end if;
+      if (Evt1 and 16#4000#) /= 0 then Append_Flag (Out_S, "memory_loss"); end if;
+      if (Evt1 and 16#8000#) /= 0 then Append_Flag (Out_S, "hw_test_failure"); end if;
+      if (Evt1 and 16#FFFF_0000#) /= 0 then
+         Append_Flag (Out_S, "evt:" & Hex_U32 (Evt1));
+      end if;
+      if Vnd1 /= 0 then
+         Append_Flag (Out_S, "vendor:" & Hex_U32 (Vnd1));
+      end if;
+      if Length (Out_S) = 0 then
+         return Hex_U32 (Evt1);
+      end if;
+      return To_String (Out_S);
+   end Decode_Inv_Event_Flags;
+
+   function Decode_MPPT_Event_Flags (Mask : Interfaces.Unsigned_32) return String is
+      Out_S : Unbounded_String;
+   begin
+      if (Mask and 16#0001#) /= 0 then Append_Flag (Out_S, "ground_fault"); end if;
+      if (Mask and 16#0002#) /= 0 then Append_Flag (Out_S, "input_over_voltage"); end if;
+      if (Mask and 16#0008#) /= 0 then Append_Flag (Out_S, "dc_disconnect"); end if;
+      if (Mask and 16#0020#) /= 0 then Append_Flag (Out_S, "cabinet_open"); end if;
+      if (Mask and 16#0040#) /= 0 then Append_Flag (Out_S, "manual_shutdown"); end if;
+      if (Mask and 16#0080#) /= 0 then Append_Flag (Out_S, "over_temp"); end if;
+      if (Mask and 16#0100#) /= 0 then Append_Flag (Out_S, "over_frequency"); end if;
+      if (Mask and 16#0200#) /= 0 then Append_Flag (Out_S, "under_frequency"); end if;
+      if (Mask and 16#0400#) /= 0 then Append_Flag (Out_S, "ac_over_voltage"); end if;
+      if (Mask and 16#0800#) /= 0 then Append_Flag (Out_S, "ac_under_voltage"); end if;
+      if (Mask and 16#1000#) /= 0 then Append_Flag (Out_S, "blown_string_fuse"); end if;
+      if (Mask and 16#2000#) /= 0 then Append_Flag (Out_S, "under_temp"); end if;
+      if (Mask and 16#4000#) /= 0 then Append_Flag (Out_S, "memory_loss"); end if;
+      if (Mask and 16#8000#) /= 0 then Append_Flag (Out_S, "hw_test_failure"); end if;
+      if (Mask and 16#FFFF_0000#) /= 0 or else Length (Out_S) = 0 then
+         Append_Flag (Out_S, Hex_U32 (Mask));
+      end if;
+      return To_String (Out_S);
+   end Decode_MPPT_Event_Flags;
+
+   function Decode_Bat_Event_Flags (Mask : Interfaces.Unsigned_32) return String is
+      Out_S : Unbounded_String;
+   begin
+      if Mask = 0 then
+         return "battery";
+      end if;
+      if (Mask and 16#0001#) /= 0 then Append_Flag (Out_S, "comm_error"); end if;
+      if (Mask and 16#0002#) /= 0 then Append_Flag (Out_S, "over_temp"); end if;
+      if (Mask and 16#0004#) /= 0 then Append_Flag (Out_S, "over_voltage"); end if;
+      if (Mask and 16#0008#) /= 0 then Append_Flag (Out_S, "under_voltage"); end if;
+      if (Mask and 16#0010#) /= 0 then Append_Flag (Out_S, "over_current"); end if;
+      if (Mask and 16#0020#) /= 0 then Append_Flag (Out_S, "under_temp"); end if;
+      if (Mask and 16#0040#) /= 0 then Append_Flag (Out_S, "cell_imbalance"); end if;
+      if (Mask and 16#0080#) /= 0 then Append_Flag (Out_S, "contactor_error"); end if;
+      if (Mask and 16#0100#) /= 0 then Append_Flag (Out_S, "fan_error"); end if;
+      if (Mask and 16#0200#) /= 0 then Append_Flag (Out_S, "ground_fault"); end if;
+      if (Mask and 16#0400#) /= 0 then Append_Flag (Out_S, "isolation_fault"); end if;
+      if (Mask and 16#FFFF_F800#) /= 0 or else Length (Out_S) = 0 then
+         Append_Flag (Out_S, Hex_U32 (Mask));
+      end if;
+      return To_String (Out_S);
+   end Decode_Bat_Event_Flags;
+
+   function Decode_Meter_Event_Flags (Mask : Interfaces.Unsigned_32) return String is
+      Out_S : Unbounded_String;
+   begin
+      if (Mask and 16#0004#) /= 0 then Append_Flag (Out_S, "power_failure"); end if;
+      if (Mask and 16#0008#) /= 0 then Append_Flag (Out_S, "under_voltage"); end if;
+      if (Mask and 16#0010#) /= 0 then Append_Flag (Out_S, "low_pf"); end if;
+      if (Mask and 16#0020#) /= 0 then Append_Flag (Out_S, "over_current"); end if;
+      if (Mask and 16#0040#) /= 0 then Append_Flag (Out_S, "over_voltage"); end if;
+      if (Mask and 16#0080#) /= 0 then Append_Flag (Out_S, "missing_sensor"); end if;
+      if (Mask and 16#FF00#) /= 0 then Append_Flag (Out_S, "oem_event"); end if;
+      if (Mask and 16#FFFF_0003#) /= 0 or else Length (Out_S) = 0 then
+         Append_Flag (Out_S, Hex_U32 (Mask));
+      end if;
+      return To_String (Out_S);
+   end Decode_Meter_Event_Flags;
 
    function Trim_I64 (V : Interfaces.Integer_64) return String is
      (Ada.Strings.Fixed.Trim (V'Image, Ada.Strings.Both));
@@ -284,6 +405,76 @@ package body Monitor.Events is
       end if;
    end Eval_Discrete;
 
+   procedure Eval_Bitfield
+     (Ch         : in out Bitfield_Channel;
+      Next_Seq   : in out Interfaces.Unsigned_64;
+      Source     : String;
+      Event_Type : String;
+      Channel    : String;
+      Severity   : String;
+      Mask       : Interfaces.Unsigned_32;
+      Ts_Ms      : Monitor.Time.Timestamp_Ms;
+      Now_M      : Interfaces.Integer_64;
+      Emitted    : in out Event_Record_Array;
+      Count      : in out Natural)
+   is
+   begin
+      if Mask /= 0 and then not Ch.Active then
+         Ch.Active  := True;
+         Ch.Mask    := Mask;
+         Ch.Start_M := Now_M;
+         Ch.Ev :=
+           (Event_UID     => Make_UID (Source, Ts_Ms, Next_Seq),
+            Start_Ts_Ms   => Ts_Ms,
+            End_Ts_Ms     => 0,
+            Duration_Ms   => 0,
+            Source        => To_Unbounded_String (Source),
+            Event_Type    => To_Unbounded_String (Event_Type),
+            Channel       => To_Unbounded_String (Channel),
+            Severity      => To_Unbounded_String (Severity),
+            Threshold     => 0.0,
+            Trigger_Value => Float (Mask),
+            Peak_Value    => Float (Mask),
+            Peak_Ts_Ms    => Ts_Ms,
+            Unit          => Null_Unbounded_String,
+            Active        => True,
+            Trace_JSON    => Null_Unbounded_String);
+         Emit_One (Emitted, Count, Ch.Ev);
+      elsif Mask /= 0 and then Ch.Active and then Mask /= Ch.Mask then
+         Ch.Mask           := Ch.Mask or Mask;
+         Ch.Ev.Channel     := To_Unbounded_String (Channel);
+         Ch.Ev.Peak_Value  := Float (Ch.Mask);
+         Ch.Ev.Peak_Ts_Ms  := Ts_Ms;
+         Ch.Ev.Duration_Ms := Interfaces.Integer_64'Max (0, Now_M - Ch.Start_M);
+         Emit_One (Emitted, Count, Ch.Ev);
+      elsif Mask = 0 and then Ch.Active then
+         Ch.Active         := False;
+         Ch.Mask           := 0;
+         Ch.Ev.End_Ts_Ms   := Ts_Ms;
+         Ch.Ev.Duration_Ms := Interfaces.Integer_64'Max (0, Now_M - Ch.Start_M);
+         Ch.Ev.Active      := False;
+         Emit_One (Emitted, Count, Ch.Ev);
+      end if;
+   end Eval_Bitfield;
+
+   procedure Flush_Bitfield
+     (Ch      : in out Bitfield_Channel;
+      Now_Ts  : Monitor.Time.Timestamp_Ms;
+      Now_M   : Interfaces.Integer_64;
+      Emitted : in out Event_Record_Array;
+      Count   : in out Natural)
+   is
+   begin
+      if Ch.Active then
+         Ch.Active         := False;
+         Ch.Mask           := 0;
+         Ch.Ev.End_Ts_Ms   := Now_Ts;
+         Ch.Ev.Duration_Ms := Interfaces.Integer_64'Max (0, Now_M - Ch.Start_M);
+         Ch.Ev.Active      := False;
+         Emit_One (Emitted, Count, Ch.Ev);
+      end if;
+   end Flush_Bitfield;
+
    procedure Flush_Analog
      (Ch      : in out Analog_Channel;
       Now_Ts  : Monitor.Time.Timestamp_Ms;
@@ -449,6 +640,12 @@ package body Monitor.Events is
                       R.Post_Points, Emitted, Count);
       end if;
 
+      --  Hardware SunSpec Model 203 meter event bitfield
+      Eval_Bitfield
+        (R.Meter_Evt, R.Next_Seq, "ksem", "sunspec_meter_event",
+         (if Raw.Meter_Events /= 0 then Decode_Meter_Event_Flags (Raw.Meter_Events) else ""),
+         "warning", Raw.Meter_Events, Raw.Ts_Ms, Now_M, Emitted, Count);
+
       --  Demo waveform recorder on raw L1-N voltage (captures pre/during/post samples)
       if Raw.L1.Voltage_V > 1.0 then
          declare
@@ -553,12 +750,33 @@ package body Monitor.Events is
                       R.Post_Points, Emitted, Count);
       end if;
 
-      --  Discrete inverter fault (SunSpec Op_State = 7) & battery alarm
+      --  Discrete inverter fault (SunSpec Op_State = 7) & hardware event bitfields
       Eval_Discrete (R.Fault, R.Next_Seq, "inverter", "inverter_fault", "inverter",
                      "critical", Raw.Op_State = 7, Raw.Ts_Ms, Now_M, Emitted, Count);
-      Eval_Discrete (R.Bat_Alarm, R.Next_Seq, "inverter", "battery_alarm", "battery",
-                     "critical", Raw.Has_Storage and then Raw.Bat_Alarm,
-                     Raw.Ts_Ms, Now_M, Emitted, Count);
+      declare
+         Inv_Mask : constant Interfaces.Unsigned_32 :=
+           Raw.Inv_Events_1 or Raw.Inv_Vendor_Evt_1;
+         Bat_Mask : constant Interfaces.Unsigned_32 :=
+           (if Raw.Has_Storage and then Raw.Bat_Events_1 /= 0 then Raw.Bat_Events_1
+            elsif Raw.Has_Storage and then Raw.Bat_Alarm then 1
+            else 0);
+      begin
+         Eval_Bitfield
+           (R.Inv_Evt, R.Next_Seq, "inverter", "sunspec_inverter_event",
+            (if Inv_Mask /= 0 then Decode_Inv_Event_Flags (Raw.Inv_Events_1, Raw.Inv_Vendor_Evt_1)
+             else ""),
+            "critical", Inv_Mask, Raw.Ts_Ms, Now_M, Emitted, Count);
+         Eval_Bitfield
+           (R.MPPT_Evt, R.Next_Seq, "inverter", "sunspec_mppt_event",
+            (if Raw.MPPT_Events /= 0 then Decode_MPPT_Event_Flags (Raw.MPPT_Events) else ""),
+            "warning", Raw.MPPT_Events, Raw.Ts_Ms, Now_M, Emitted, Count);
+         Eval_Bitfield
+           (R.Bat_Alarm, R.Next_Seq, "inverter", "battery_alarm",
+            (if Raw.Has_Storage and then Raw.Bat_Events_1 /= 0
+             then Decode_Bat_Event_Flags (Raw.Bat_Events_1)
+             else "battery"),
+            "critical", Bat_Mask, Raw.Ts_Ms, Now_M, Emitted, Count);
+      end;
 
       --  Optional grid monitoring when KSEM is disabled
       if R.Monitor_Grid then
@@ -672,6 +890,7 @@ package body Monitor.Events is
       Flush_Analog (R.OF_Grid, Now_Ts, Now_M, Emitted, Count);
       Flush_Analog (R.UF_Grid, Now_Ts, Now_M, Emitted, Count);
       Flush_Analog (R.Demo, Now_Ts, Now_M, Emitted, Count);
+      Flush_Bitfield (R.Meter_Evt, Now_Ts, Now_M, Emitted, Count);
       Flush_Discrete (R.Offline, Now_Ts, Now_M, Emitted, Count);
    end Flush_All;
 
@@ -695,7 +914,9 @@ package body Monitor.Events is
       Flush_Analog (R.OF_Grid, Now_Ts, Now_M, Emitted, Count);
       Flush_Analog (R.UF_Grid, Now_Ts, Now_M, Emitted, Count);
       Flush_Discrete (R.Fault, Now_Ts, Now_M, Emitted, Count);
-      Flush_Discrete (R.Bat_Alarm, Now_Ts, Now_M, Emitted, Count);
+      Flush_Bitfield (R.Inv_Evt, Now_Ts, Now_M, Emitted, Count);
+      Flush_Bitfield (R.MPPT_Evt, Now_Ts, Now_M, Emitted, Count);
+      Flush_Bitfield (R.Bat_Alarm, Now_Ts, Now_M, Emitted, Count);
       Flush_Discrete (R.Offline, Now_Ts, Now_M, Emitted, Count);
    end Flush_All;
 
@@ -716,6 +937,7 @@ package body Monitor.Events is
       if R.OF_Grid.State = Active then N := N + 1; end if;
       if R.UF_Grid.State = Active then N := N + 1; end if;
       if R.Demo.State = Active then N := N + 1; end if;
+      if R.Meter_Evt.Active then N := N + 1; end if;
       if R.Offline.Active then N := N + 1; end if;
       return N;
    end Active_Count;
@@ -808,6 +1030,8 @@ package body Monitor.Events is
       if R.OF_Grid.State = Active then N := N + 1; end if;
       if R.UF_Grid.State = Active then N := N + 1; end if;
       if R.Fault.Active then N := N + 1; end if;
+      if R.Inv_Evt.Active then N := N + 1; end if;
+      if R.MPPT_Evt.Active then N := N + 1; end if;
       if R.Bat_Alarm.Active then N := N + 1; end if;
       if R.Offline.Active then N := N + 1; end if;
       return N;
