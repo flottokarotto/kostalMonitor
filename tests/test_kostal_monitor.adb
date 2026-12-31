@@ -1331,6 +1331,73 @@ procedure Test_Kostal_Monitor is
          raise;
    end Test_Simulator_End_To_End;
 
+   procedure Test_Simulator_Cyclic_Events is
+      use type Monitor.Simulator.Event_Disturbance;
+
+      Nominal : constant Monitor.Simulator.Event_Disturbance := (others => <>);
+      D       : Monitor.Simulator.Event_Disturbance;
+   begin
+      Put_Line ("--- Simulator Cyclic Event Disturbance Tests ---");
+
+      --  Warm-up remains strictly nominal so startup and E2E tests stay clean
+      Assert (Monitor.Simulator.Evaluate_Event_Disturbance (0.0) = Nominal,
+              "Simulator disturbance is nominal at T=0.0s");
+      Assert (Monitor.Simulator.Evaluate_Event_Disturbance (5.0) = Nominal,
+              "Simulator disturbance is nominal at T=5.0s");
+      Assert (Monitor.Simulator.Evaluate_Event_Disturbance (14.9) = Nominal,
+              "Simulator disturbance is nominal at T=14.9s");
+
+      --  Scenario 1: L1 over-voltage (warning)
+      D := Monitor.Simulator.Evaluate_Event_Disturbance (18.0);
+      Assert (D.Scenario = 1 and then D.DV_L1 > 25.0
+              and then D.DV_L2 < 22.0 and then D.DV_L3 < 22.0,
+              "Scenario 1 injects L1 over-voltage peak");
+
+      --  Scenario 2: L2 under-voltage + unbalance
+      D := Monitor.Simulator.Evaluate_Event_Disturbance (48.0);
+      Assert (D.Scenario = 2 and then D.DV_L2 < -28.0,
+              "Scenario 2 injects L2 under-voltage peak");
+
+      --  Scenario 3: Under-frequency
+      D := Monitor.Simulator.Evaluate_Event_Disturbance (78.0);
+      Assert (D.Scenario = 3 and then D.DFreq_Hz < -0.25,
+              "Scenario 3 injects under-frequency dip");
+
+      --  Scenario 4: Over-frequency
+      D := Monitor.Simulator.Evaluate_Event_Disturbance (108.0);
+      Assert (D.Scenario = 4 and then D.DFreq_Hz > 0.25,
+              "Scenario 4 injects over-frequency excursion");
+
+      --  Scenario 5: Inverter heatsink over-temperature
+      D := Monitor.Simulator.Evaluate_Event_Disturbance (138.5);
+      Assert (D.Scenario = 5 and then D.DTemp_HS_C > 30.0
+              and then D.DTemp_Cab_C < 20.0,
+              "Scenario 5 injects heatsink over-temperature pulse");
+
+      --  Scenario 6: Discrete inverter fault
+      D := Monitor.Simulator.Evaluate_Event_Disturbance (167.0);
+      Assert (D.Scenario = 6 and then D.Inverter_Fault
+              and then not D.Battery_Alarm,
+              "Scenario 6 injects discrete inverter fault");
+
+      --  Scenario 7: Discrete battery alarm
+      D := Monitor.Simulator.Evaluate_Event_Disturbance (197.0);
+      Assert (D.Scenario = 7 and then D.Battery_Alarm
+              and then not D.Inverter_Fault,
+              "Scenario 7 injects discrete battery alarm");
+
+      --  Quiet recovery gaps between events
+      Assert (Monitor.Simulator.Evaluate_Event_Disturbance (30.0) = Nominal
+              and then Monitor.Simulator.Evaluate_Event_Disturbance (60.0) = Nominal
+              and then Monitor.Simulator.Evaluate_Event_Disturbance (175.0) = Nominal,
+              "Recovery gaps between scenarios return to nominal");
+
+      --  Cycle wraps cleanly after 7 * 30 s = 210 s
+      D := Monitor.Simulator.Evaluate_Event_Disturbance (228.0);
+      Assert (D.Scenario = 1 and then D.DV_L1 > 25.0,
+              "Cyclic schedule wraps back to Scenario 1 after 210s");
+   end Test_Simulator_Cyclic_Events;
+
 begin
    Put_Line ("=== kostal_monitor Integration Tests ===");
    Test_Time_Clock;
@@ -1340,6 +1407,7 @@ begin
    Test_Event_Recorder;
    Test_PT1_Filter;
    Test_Grid_Quality;
+   Test_Simulator_Cyclic_Events;
    Test_Simulator_End_To_End;
    New_Line;
    Put_Line ("All" & Passed'Image & " assertions passed.");

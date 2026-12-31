@@ -79,7 +79,7 @@ cp kostal_monitor.conf.example kostal_monitor.conf
 ./bin/kostal_monitor --simulate --http-port 8080 --inverter-interval-ms 250 --ksem-interval-ms 200
 ```
 
-Starts two real SunSpec Modbus TCP servers on `127.0.0.1:11502` (PLENTICORE plus 10 with models `1, 103, 124, 160, 802`) and `127.0.0.1:10502` (KSEM G2 with models `1, 203`).
+Starts two real SunSpec Modbus TCP servers on `127.0.0.1:11502` (PLENTICORE plus 10 with models `1, 103, 124, 160, 802`) and `127.0.0.1:10502` (KSEM G2 with models `1, 203`). After a 15 s nominal warm-up, the simulator cyclically injects realistic grid and inverter disturbances every 30 s (over-/under-voltage, voltage unbalance, under-/over-frequency, heatsink over-temperature, inverter fault, and battery alarm) so the event log and raw waveform viewer populate automatically.
 
 Open `http://localhost:8080` in your browser.
 

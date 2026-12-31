@@ -3,6 +3,7 @@
 --  SPDX-License-Identifier: MIT
 
 with Ada.Exceptions;
+with Ada.Numerics;
 with Ada.Numerics.Elementary_Functions; use Ada.Numerics.Elementary_Functions;
 with Ada.Text_IO;
 with Interfaces;                        use Interfaces;
@@ -68,6 +69,104 @@ package body Monitor.Simulator is
       Regs (Start)     := Register_Value (Shift_Right (Val, 16) and 16#FFFF#);
       Regs (Start + 1) := Register_Value (Val and 16#FFFF#);
    end Write_U32;
+
+   Warmup_S      : constant Float    := 15.0;
+   Slot_Period_S : constant Float    := 30.0;
+   Num_Scenarios : constant Positive := 7;
+
+   function Bell_Envelope (Local_T, Duration_S : Float) return Float is
+   begin
+      if Local_T <= 0.0 or else Local_T >= Duration_S then
+         return 0.0;
+      end if;
+      return 0.5 * (1.0 - Cos (2.0 * Ada.Numerics.Pi * (Local_T / Duration_S)));
+   end Bell_Envelope;
+
+   --------------------------------
+   -- Evaluate_Event_Disturbance --
+   --------------------------------
+
+   function Evaluate_Event_Disturbance (T : Float) return Event_Disturbance is
+      Res : Event_Disturbance;
+   begin
+      if T < Warmup_S then
+         return Res;
+      end if;
+
+      declare
+         Elapsed  : constant Float    := T - Warmup_S;
+         Slot_Idx : constant Natural  := Natural (Float'Floor (Elapsed / Slot_Period_S));
+         Scen     : constant Positive := (Slot_Idx mod Num_Scenarios) + 1;
+         Local_T  : constant Float    := Elapsed - Float (Slot_Idx) * Slot_Period_S;
+         Env      : Float;
+      begin
+         case Scen is
+            when 1 =>
+               --  L1 over-voltage (warning, avoids unbalance/L2/L3 thresholds)
+               Env := Bell_Envelope (Local_T, 6.0);
+               if Env > 0.0 then
+                  Res.Scenario := Scen;
+                  Res.DV_L1    := 27.0 * Env;
+                  Res.DV_L2    := 21.5 * Env;
+                  Res.DV_L3    := 20.5 * Env;
+               end if;
+
+            when 2 =>
+               --  L2 under-voltage + voltage unbalance (escalates unbalance to critical)
+               Env := Bell_Envelope (Local_T, 6.0);
+               if Env > 0.0 then
+                  Res.Scenario := Scen;
+                  Res.DV_L1    := -3.0 * Env;
+                  Res.DV_L2    := -31.0 * Env;
+                  Res.DV_L3    := -2.0 * Env;
+               end if;
+
+            when 3 =>
+               --  Under-frequency excursion (~49.68 Hz)
+               Env := Bell_Envelope (Local_T, 6.0);
+               if Env > 0.0 then
+                  Res.Scenario := Scen;
+                  Res.DFreq_Hz := -0.32 * Env;
+               end if;
+
+            when 4 =>
+               --  Over-frequency excursion (~50.34 Hz)
+               Env := Bell_Envelope (Local_T, 6.0);
+               if Env > 0.0 then
+                  Res.Scenario := Scen;
+                  Res.DFreq_Hz := 0.34 * Env;
+               end if;
+
+            when 5 =>
+               --  Inverter heatsink over-temperature (crosses 70 C warning & 80 C critical)
+               Env := Bell_Envelope (Local_T, 7.0);
+               if Env > 0.0 then
+                  Res.Scenario    := Scen;
+                  Res.DTemp_Cab_C := 16.0 * Env;
+                  Res.DTemp_HS_C  := 34.5 * Env;
+               end if;
+
+            when 6 =>
+               --  Discrete inverter fault (Op_State = 7)
+               if Local_T >= 0.0 and then Local_T < 4.0 then
+                  Res.Scenario       := Scen;
+                  Res.Inverter_Fault := True;
+               end if;
+
+            when 7 =>
+               --  Discrete battery alarm (Model 802 Evt1 /= 0)
+               if Local_T >= 0.0 and then Local_T < 4.0 then
+                  Res.Scenario      := Scen;
+                  Res.Battery_Alarm := True;
+               end if;
+
+            when others =>
+               null;
+         end case;
+      end;
+
+      return Res;
+   end Evaluate_Event_Disturbance;
 
    --  Protected register banks
    protected Inv_Bank is
@@ -136,6 +235,7 @@ package body Monitor.Simulator is
       end Init;
 
       procedure Update (T : Float; Yield_Wh : Float) is
+         Dist   : constant Event_Disturbance := Evaluate_Event_Disturbance (T);
          Cloud  : constant Float := 0.85 + 0.15 * Sin (T * 0.11);
          S1_W   : constant Float := Float'Max (0.0, (2450.0 + 350.0 * Sin (T * 0.23)) * Cloud);
          S2_W   : constant Float := Float'Max (0.0, (1980.0 + 280.0 * Cos (T * 0.19)) * Cloud);
@@ -147,11 +247,12 @@ package body Monitor.Simulator is
          DC_V   : constant Float := (S1_V + S2_V + S3_V) / 3.0;
          DC_I   : constant Float := (if DC_V > 1.0 then DC_W / DC_V else 0.0);
          Bat_W  : constant Float := 1100.0 * Sin (T * 0.06);  --  + charge, - discharge
-         AC_W   : constant Float := Float'Max (0.0, (DC_W - Bat_W) * 0.968);
-         Freq   : constant Float := 50.0 + 0.03 * Sin (T * 0.41);
-         V_L1   : constant Float := 230.4 + 0.8 * Sin (T * 0.29);
-         V_L2   : constant Float := 229.8 + 0.7 * Cos (T * 0.31);
-         V_L3   : constant Float := 230.1 + 0.9 * Sin (T * 0.27);
+         AC_W   : constant Float :=
+           (if Dist.Inverter_Fault then 0.0 else Float'Max (0.0, (DC_W - Bat_W) * 0.968));
+         Freq   : constant Float := 50.0 + 0.03 * Sin (T * 0.41) + Dist.DFreq_Hz;
+         V_L1   : constant Float := Float'Max (50.0, 230.4 + 0.8 * Sin (T * 0.29) + Dist.DV_L1);
+         V_L2   : constant Float := Float'Max (50.0, 229.8 + 0.7 * Cos (T * 0.31) + Dist.DV_L2);
+         V_L3   : constant Float := Float'Max (50.0, 230.1 + 0.9 * Sin (T * 0.27) + Dist.DV_L3);
          I_Tot  : constant Float := AC_W / 230.1;
          SOC    : constant Float := 62.5 + 14.0 * Sin (T * 0.015);
          Bat_V  : constant Float := 384.0 + (SOC - 50.0) * 0.45;
@@ -193,12 +294,12 @@ package body Monitor.Simulator is
          Regs (B + 30) := To_Reg_I16 (-1);
          Regs (B + 31) := To_Reg_I16 (Integer (DC_W));
          Regs (B + 32) := To_Reg_I16 (0);
-         Regs (B + 33) := To_Reg_I16 (Integer (Temp_C * 10.0));
-         Regs (B + 34) := To_Reg_I16 (Integer ((Temp_C + 6.4) * 10.0));
+         Regs (B + 33) := To_Reg_I16 (Integer ((Temp_C + Dist.DTemp_Cab_C) * 10.0));
+         Regs (B + 34) := To_Reg_I16 (Integer ((Temp_C + 6.4 + Dist.DTemp_HS_C) * 10.0));
          Regs (B + 35) := Not_Implemented_Int16;
          Regs (B + 36) := Not_Implemented_Int16;
          Regs (B + 37) := To_Reg_I16 (-1);
-         Regs (B + 38) := 4;  --  Running (MPPT)
+         Regs (B + 38) := (if Dist.Inverter_Fault then 7 else 4);  --  Fault / Running (MPPT)
 
          --  Model 124 (starts at 122)
          Regs (122 + 2)  := To_Reg_U16 (6000);
@@ -245,6 +346,7 @@ package body Monitor.Simulator is
          Regs (218 + 16) := (if Bat_W > 20.0 then 4 elsif Bat_W < -20.0 then 3 else 6);
          Regs (218 + 21) := 4;      --  Li-Ion
          Regs (218 + 22) := (if Bat_W > 20.0 then 7 elsif Bat_W < -20.0 then 8 else 4);
+         Write_U32 (Regs, 218 + 26, (if Dist.Battery_Alarm then 16#0000_0008# else 0));
          Regs (218 + 34) := To_Reg_U16 (Integer (Bat_V * 10.0));
          Regs (218 + 37) := To_Reg_U16 (Integer ((Cell_A + 0.012) * 1000.0));
          Regs (218 + 40) := To_Reg_U16 (Integer ((Cell_A - 0.009) * 1000.0));
@@ -320,12 +422,17 @@ package body Monitor.Simulator is
          Exp_Wh : Float)
       is
          B    : constant Natural := 70;
-         V1   : constant Float := 230.2 + 0.9 * Sin (T * 0.33);
-         V2   : constant Float := 229.6 + 0.8 * Cos (T * 0.29);
-         V3   : constant Float := 230.5 + Sin (T * 0.31);
+         Dist : constant Event_Disturbance := Evaluate_Event_Disturbance (T);
+         V1   : constant Float := Float'Max (50.0, 230.2 + 0.9 * Sin (T * 0.33) + Dist.DV_L1);
+         V2   : constant Float := Float'Max (50.0, 229.6 + 0.8 * Cos (T * 0.29) + Dist.DV_L2);
+         V3   : constant Float := Float'Max (50.0, 230.5 + Sin (T * 0.31) + Dist.DV_L3);
          Vln  : constant Float := (V1 + V2 + V3) / 3.0;
-         Vll  : constant Float := Vln * 1.73205;
-         Freq : constant Float := 50.0 + 0.035 * Sin (T * 0.43) + 0.01 * Cos (T * 1.1);
+         V12  : constant Float := Sqrt (V1 * V1 + V2 * V2 + V1 * V2);
+         V23  : constant Float := Sqrt (V2 * V2 + V3 * V3 + V2 * V3);
+         V31  : constant Float := Sqrt (V3 * V3 + V1 * V1 + V3 * V1);
+         Vll  : constant Float := (V12 + V23 + V31) / 3.0;
+         Freq : constant Float :=
+           50.0 + 0.035 * Sin (T * 0.43) + 0.01 * Cos (T * 1.1) + Dist.DFreq_Hz;
          P1   : constant Float := Grid_W * 0.39 + 140.0 * Sin (T * 0.51);
          P2   : constant Float := Grid_W * 0.31 - 90.0 * Cos (T * 0.47);
          P3   : constant Float := Grid_W - P1 - P2;
@@ -349,9 +456,9 @@ package body Monitor.Simulator is
          Regs (B + 9)  := To_Reg_I16 (Integer (V2 * 10.0));
          Regs (B + 10) := To_Reg_I16 (Integer (V3 * 10.0));
          Regs (B + 11) := To_Reg_I16 (Integer (Vll * 10.0));
-         Regs (B + 12) := To_Reg_I16 (Integer (Vll * 10.0));
-         Regs (B + 13) := To_Reg_I16 (Integer (Vll * 10.0));
-         Regs (B + 14) := To_Reg_I16 (Integer (Vll * 10.0));
+         Regs (B + 12) := To_Reg_I16 (Integer (V12 * 10.0));
+         Regs (B + 13) := To_Reg_I16 (Integer (V23 * 10.0));
+         Regs (B + 14) := To_Reg_I16 (Integer (V31 * 10.0));
          Regs (B + 15) := To_Reg_I16 (-1);
 
          --  Frequency (SF = -2)
@@ -510,13 +617,15 @@ package body Monitor.Simulator is
 
          T := T + 0.1;
          declare
+            Dist   : constant Event_Disturbance := Evaluate_Event_Disturbance (T);
             Cloud  : constant Float := 0.85 + 0.15 * Sin (T * 0.11);
             DC_W   : constant Float :=
               Float'Max (0.0, (2450.0 + 350.0 * Sin (T * 0.23)
                              + 1980.0 + 280.0 * Cos (T * 0.19)
                              + 820.0 + 160.0 * Sin (T * 0.37)) * Cloud);
             Bat_W  : constant Float := 1100.0 * Sin (T * 0.06);
-            AC_W   : constant Float := Float'Max (0.0, (DC_W - Bat_W) * 0.968);
+            AC_W   : constant Float :=
+              (if Dist.Inverter_Fault then 0.0 else Float'Max (0.0, (DC_W - Bat_W) * 0.968));
             Pulse  : constant Float := (if Integer (T) mod 20 in 5 .. 8 then 2100.0 else 0.0);
             Home_W : constant Float := 1650.0 + 420.0 * Sin (T * 0.14) + Pulse;
             Grid_W : constant Float := Home_W - AC_W;
