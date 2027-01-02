@@ -21,6 +21,7 @@ HTTP_PORT="8080"
 INVERTER_HOST=""
 KSEM_HOST=""
 SKIP_FRONTEND=0
+UPDATE_ONLY=0
 UNINSTALL=0
 
 ALIRE_VERSION="2.1.1"
@@ -51,6 +52,7 @@ Options:
   --repo <url>           Git repository URL (default: GitHub origin)
   --branch <branch>      Git branch or tag (default: master)
   --skip-frontend        Skip Node.js install and Vite build (use existing web/dist)
+  --update               Fast update: pull, rebuild & restart (skip system/toolchain setup)
   --uninstall            Stop service and remove app & unit (keeps DB & config)
   -h, --help             Show this help and exit
 
@@ -120,6 +122,10 @@ while [[ $# -gt 0 ]]; do
       SKIP_FRONTEND=1
       shift
       ;;
+    --update)
+      UPDATE_ONLY=1
+      shift
+      ;;
     --uninstall)
       UNINSTALL=1
       shift
@@ -138,6 +144,10 @@ if [[ "${EUID}" -ne 0 ]]; then
   die "Please run as root (e.g. sudo $0 ...)."
 fi
 
+if [[ "${UPDATE_ONLY}" -eq 1 && "${UNINSTALL}" -eq 1 ]]; then
+  die "--update and --uninstall cannot be combined."
+fi
+
 run_as_app() {
   local cmd="$1"
   if command -v runuser >/dev/null 2>&1; then
@@ -146,6 +156,130 @@ run_as_app() {
     su -s /bin/bash "${APP_USER}" -c "${cmd}"
   fi
 }
+
+write_service_unit() {
+  cat > "${SERVICE_FILE}" <<EOF
+[Unit]
+Description=KostalMonitor - High-resolution Kostal Inverter & KSEM Modbus Monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+WatchdogSec=60
+User=${APP_USER}
+Group=${APP_GROUP}
+WorkingDirectory=${INSTALL_DIR}
+ExecStart=${INSTALL_DIR}/bin/kostal_monitor --config ${CONFIG_FILE}
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=15
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=${DATA_DIR}
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  chmod 0644 "${SERVICE_FILE}"
+}
+
+build_frontend() {
+  local force_npm_install="${1:-1}"
+  if [[ "${SKIP_FRONTEND}" -eq 0 ]]; then
+    if [[ "${force_npm_install}" -eq 1 || ! -d "${INSTALL_DIR}/frontend/node_modules" ]]; then
+      run_as_app "cd '${INSTALL_DIR}/frontend' && (npm ci --no-audit --no-fund || npm install --no-audit --no-fund) && npm run build"
+    else
+      run_as_app "cd '${INSTALL_DIR}/frontend' && npm run build"
+    fi
+  else
+    if [[ ! -f "${INSTALL_DIR}/web/dist/index.html" ]]; then
+      warn "${INSTALL_DIR}/web/dist/index.html not found — API will run without the built UI."
+    fi
+  fi
+}
+
+build_backend() {
+  local select_toolchain="${1:-1}"
+  local alire_home="${INSTALL_DIR}/.alire"
+  local select_cmd=""
+  if [[ "${select_toolchain}" -eq 1 ]]; then
+    mkdir -p "${alire_home}/config" "${alire_home}/share" "${alire_home}/cache"
+    chown -R "${APP_USER}:${APP_GROUP}" "${alire_home}"
+    select_cmd="alr -n toolchain --select '${GNAT_SPEC}' '${GPRBUILD_SPEC}'"
+  fi
+  run_as_app "
+    set -euo pipefail
+    export HOME='${alire_home}'
+    export XDG_CONFIG_HOME='${alire_home}/config'
+    export XDG_DATA_HOME='${alire_home}/share'
+    export XDG_CACHE_HOME='${alire_home}/cache'
+    export PATH='/usr/local/bin:\$PATH'
+    cd '${INSTALL_DIR}'
+    ${select_cmd}
+    alr -n build --release -- -XKOSTAL_BUILD_MODE=release
+  "
+}
+
+if [[ "${UPDATE_ONLY}" -eq 1 ]]; then
+  [[ -d "${INSTALL_DIR}/.git" ]] || die "${INSTALL_DIR} is not a git checkout. Run without --update first."
+  [[ -d "${INSTALL_DIR}/.alire" ]] || die "${INSTALL_DIR}/.alire not found. Run without --update first."
+  command -v alr >/dev/null 2>&1 || die "alr not found. Run without --update first."
+  id -u "${APP_USER}" >/dev/null 2>&1 || die "User '${APP_USER}' not found. Run without --update first."
+
+  log "1/4 Pulling latest changes in ${INSTALL_DIR} (${BRANCH})"
+  OLD_HEAD="$(run_as_app "git -C '${INSTALL_DIR}' rev-parse HEAD")"
+  run_as_app "git -C '${INSTALL_DIR}' fetch --tags origin && git -C '${INSTALL_DIR}' checkout '${BRANCH}' && git -C '${INSTALL_DIR}' pull --ff-only origin '${BRANCH}'"
+  NEW_HEAD="$(run_as_app "git -C '${INSTALL_DIR}' rev-parse HEAD")"
+
+  if [[ "${SKIP_FRONTEND}" -eq 0 ]]; then
+    FORCE_NPM=0
+    if [[ ! -d "${INSTALL_DIR}/frontend/node_modules" ]]; then
+      FORCE_NPM=1
+    elif ! run_as_app "git -C '${INSTALL_DIR}' diff --quiet '${OLD_HEAD}' '${NEW_HEAD}' -- frontend/package.json frontend/package-lock.json"; then
+      FORCE_NPM=1
+    fi
+    if [[ "${FORCE_NPM}" -eq 1 ]]; then
+      log "2/4 Installing frontend dependencies & building -> ${INSTALL_DIR}/web/dist"
+    else
+      log "2/4 Rebuilding React frontend (lockfile unchanged) -> ${INSTALL_DIR}/web/dist"
+    fi
+  else
+    log "2/4 Skipping React frontend build (--skip-frontend)"
+  fi
+  build_frontend "${FORCE_NPM:-0}"
+
+  log "3/4 Rebuilding Ada backend (release profile)"
+  build_backend 0
+
+  log "4/4 Updating systemd unit and restarting ${SERVICE_NAME}"
+  write_service_unit
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload
+    systemctl restart "${SERVICE_NAME}"
+    sleep 2
+    systemctl --no-pager --lines=8 status "${SERVICE_NAME}" || true
+  else
+    warn "systemctl not found — skipping service restart."
+  fi
+
+  cat <<EOF
+
+----------------------------------------------------------------
+KostalMonitor update complete! (${OLD_HEAD:0:7} -> ${NEW_HEAD:0:7})
+  Preserved config:   ${CONFIG_FILE}
+  Preserved database: ${DATA_DIR}/kostal_monitor.db
+  Logs:               journalctl -u kostal-monitor -f
+----------------------------------------------------------------
+EOF
+  exit 0
+fi
 
 if [[ "${UNINSTALL}" -eq 1 ]]; then
   log "Uninstalling KostalMonitor service and application files"
@@ -282,33 +416,16 @@ fi
 # --- Step 6: Build React frontend ---
 if [[ "${SKIP_FRONTEND}" -eq 0 ]]; then
   log "6/8 Building React frontend -> ${INSTALL_DIR}/web/dist"
-  run_as_app "cd '${INSTALL_DIR}/frontend' && (npm ci --no-audit --no-fund || npm install --no-audit --no-fund) && npm run build"
 else
   log "6/8 Skipping React frontend build (--skip-frontend)"
-  if [[ ! -f "${INSTALL_DIR}/web/dist/index.html" ]]; then
-    warn "${INSTALL_DIR}/web/dist/index.html not found — API will run without the built UI."
-  fi
 fi
+build_frontend 1
 
 # --- Step 7: Build Ada backend (self-contained Alire toolchain under INSTALL_DIR/.alire) ---
 # Keeping GNAT 14 inside INSTALL_DIR ensures libgnat-14.so/libgnarl-14.so remain
 # readable under systemd hardening (ProtectHome=true, ProtectSystem=strict).
 log "7/8 Building Ada backend (release profile, self-contained toolchain in ${INSTALL_DIR}/.alire)"
-ALIRE_HOME="${INSTALL_DIR}/.alire"
-mkdir -p "${ALIRE_HOME}/config" "${ALIRE_HOME}/share" "${ALIRE_HOME}/cache"
-chown -R "${APP_USER}:${APP_GROUP}" "${ALIRE_HOME}"
-
-run_as_app "
-  set -euo pipefail
-  export HOME='${ALIRE_HOME}'
-  export XDG_CONFIG_HOME='${ALIRE_HOME}/config'
-  export XDG_DATA_HOME='${ALIRE_HOME}/share'
-  export XDG_CACHE_HOME='${ALIRE_HOME}/cache'
-  export PATH='/usr/local/bin:\$PATH'
-  cd '${INSTALL_DIR}'
-  alr -n toolchain --select '${GNAT_SPEC}' '${GPRBUILD_SPEC}'
-  alr -n build --release -- -XKOSTAL_BUILD_MODE=release
-"
+build_backend 1
 
 # --- Step 8: Configuration & systemd unit ---
 log "8/8 Configuring ${CONFIG_FILE} and systemd unit ${SERVICE_NAME}"
@@ -347,35 +464,7 @@ else
   echo "Keeping existing ${CONFIG_FILE} unchanged."
 fi
 
-cat > "${SERVICE_FILE}" <<EOF
-[Unit]
-Description=KostalMonitor - High-resolution Kostal Inverter & KSEM Modbus Monitor
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=${APP_USER}
-Group=${APP_GROUP}
-WorkingDirectory=${INSTALL_DIR}
-ExecStart=${INSTALL_DIR}/bin/kostal_monitor --config ${CONFIG_FILE}
-Restart=on-failure
-RestartSec=5
-KillSignal=SIGTERM
-TimeoutStopSec=15
-
-# Hardening
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=strict
-ProtectHome=true
-ReadWritePaths=${DATA_DIR}
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-chmod 0644 "${SERVICE_FILE}"
+write_service_unit
 
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload
@@ -400,7 +489,7 @@ KostalMonitor installation complete!
   Database:     ${DATA_DIR}/kostal_monitor.db
   Logs:         journalctl -u kostal-monitor -f
   Restart:      sudo systemctl restart kostal-monitor
-  Update:       Re-run this script
+  Update:       sudo ${INSTALL_DIR}/deploy/install-rpi.sh --update
   Uninstall:    sudo ${INSTALL_DIR}/deploy/install-rpi.sh --uninstall
 ----------------------------------------------------------------
 EOF

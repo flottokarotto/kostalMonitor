@@ -535,4 +535,79 @@ package body Monitor.JSON is
       return Write (Root, Compact => True);
    end System_Status_JSON;
 
+   -----------------------
+   -- Build_Health_JSON --
+   -----------------------
+
+   procedure Build_Health_JSON
+     (Snap              : Live_Snapshot;
+      DB_Health         : DB_Health_Status;
+      Now_Mono_Ms       : Interfaces.Integer_64;
+      Flush_Interval_Ms : Positive;
+      Shutting_Down     : Boolean;
+      Healthy           : out Boolean;
+      Body_JSON         : out Unbounded_String)
+   is
+      Max_Stale_Ms : constant Interfaces.Integer_64 :=
+        Interfaces.Integer_64'Max (30_000, Interfaces.Integer_64 (Flush_Interval_Ms) * 10);
+      Flush_Age_Ms : constant Interfaces.Integer_64 :=
+        (if DB_Health.Last_Flush_Mono_Ms > 0
+         then Interfaces.Integer_64'Max (0, Now_Mono_Ms - DB_Health.Last_Flush_Mono_Ms)
+         else -1);
+      DB_OK        : constant Boolean :=
+        (not Shutting_Down)
+        and then DB_Health.Writer_Started
+        and then DB_Health.Writer_OK
+        and then DB_Health.Consecutive_Errors < 3
+        and then Flush_Age_Ms >= 0
+        and then Flush_Age_Ms <= Max_Stale_Ms;
+      Inv_OK       : constant Boolean :=
+        (not Snap.Inv_Stats.Enabled) or else Snap.Inv_Stats.Connected;
+      KSEM_OK      : constant Boolean :=
+        (not Snap.KSEM_Stats.Enabled) or else Snap.KSEM_Stats.Connected;
+      Uptime_S     : constant Interfaces.Integer_64 :=
+        Interfaces.Integer_64'Max (0, (Snap.Now_Ms - Snap.Start_Time_Ms) / 1_000);
+      Status_Str   : constant String :=
+        (if Shutting_Down then "stopping"
+         elsif not DB_OK then "unhealthy"
+         elsif not (Inv_OK and then KSEM_OK) then "degraded"
+         else "ok");
+
+      Root    : constant JSON_Value := Create_Object;
+      DB_Obj  : constant JSON_Value := Create_Object;
+      Pol_Obj : constant JSON_Value := Create_Object;
+      Inv_Obj : constant JSON_Value := Create_Object;
+      K_Obj   : constant JSON_Value := Create_Object;
+   begin
+      Healthy := (not Shutting_Down) and then DB_OK and then Inv_OK and then KSEM_OK;
+
+      Set_Field (Root, "status", Status_Str);
+      Set_Field (Root, "healthy", Healthy);
+      Set_Field (Root, "uptime_s", Int_64 (Uptime_S));
+      Set_Field (Root, "simulate", Snap.Simulate);
+
+      Set_Field (DB_Obj, "ok", DB_OK);
+      Set_Field (DB_Obj, "started", DB_Health.Writer_Started);
+      Set_Field (DB_Obj, "last_flush_age_ms", Int_64 (Flush_Age_Ms));
+      Set_Field (DB_Obj, "consecutive_errors", Integer (DB_Health.Consecutive_Errors));
+      Set_Field (DB_Obj, "last_error", DB_Health.Last_Error);
+      Set_Field (Root, "db_writer", DB_Obj);
+
+      Set_Field (Inv_Obj, "enabled", Snap.Inv_Stats.Enabled);
+      Set_Field (Inv_Obj, "connected", Snap.Inv_Stats.Connected);
+      Set_Field (Inv_Obj, "ok", Inv_OK);
+      Set_Field (Inv_Obj, "last_error", Snap.Inv_Stats.Last_Error);
+      Set_Field (Pol_Obj, "inverter", Inv_Obj);
+
+      Set_Field (K_Obj, "enabled", Snap.KSEM_Stats.Enabled);
+      Set_Field (K_Obj, "connected", Snap.KSEM_Stats.Connected);
+      Set_Field (K_Obj, "ok", KSEM_OK);
+      Set_Field (K_Obj, "last_error", Snap.KSEM_Stats.Last_Error);
+      Set_Field (Pol_Obj, "ksem", K_Obj);
+
+      Set_Field (Root, "pollers", Pol_Obj);
+
+      Body_JSON := Write (Root, Compact => True);
+   end Build_Health_JSON;
+
 end Monitor.JSON;

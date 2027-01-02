@@ -32,12 +32,15 @@ package Monitor.Config is
       KSEM_DB_Interval_Ms     : Positive := 2000;
       KSEM_Filter_Tau_Ms      : Natural  := 2000;
 
-      DB_Path              : Unbounded_String := To_Unbounded_String ("kostal_monitor.db");
-      Flush_Interval_Ms    : Positive := 1000;
-      Retention_Days          : Natural := 0;
-      Max_Samples             : Natural := 2_000_000;
-      Max_Events              : Natural := 10_000;
-      Events                  : Monitor.Types.Event_Thresholds;
+      DB_Path               : Unbounded_String := To_Unbounded_String ("kostal_monitor.db");
+      Flush_Interval_Ms     : Positive := 1000;
+      Retention_Days        : Natural := 0;
+      Max_Samples           : Natural := 2_000_000;
+      Max_Events            : Natural := 10_000;
+      Backup_Dir            : Unbounded_String;
+      Backup_Interval_Hours : Natural := 24;
+      Backup_Keep           : Natural := 7;
+      Events                : Monitor.Types.Event_Thresholds;
 
       HTTP_Host            : Unbounded_String := To_Unbounded_String ("0.0.0.0");
       HTTP_Port            : Positive := 8080;

@@ -205,6 +205,15 @@ package Monitor.Types is
       WAL_Bytes     : Interfaces.Unsigned_64 := 0;
    end record;
 
+   type DB_Health_Status is record
+      Writer_Started     : Boolean := False;
+      Writer_OK          : Boolean := False;
+      Last_Flush_Mono_Ms : Interfaces.Integer_64 := 0;
+      Last_Flush_Wall_Ms : Monitor.Time.Timestamp_Ms := 0;
+      Consecutive_Errors : Natural := 0;
+      Last_Error         : Unbounded_String;
+   end record;
+
    --  Compute derived energy balance metrics from raw samples
    function Compute_Derived
      (Inv  : Inverter_Sample;

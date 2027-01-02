@@ -113,6 +113,25 @@ package Monitor.Database is
 
    function Get_DB_Stats (DB_Path : String) return DB_Stats;
 
+   --  Consistent online SQLite backup via VACUUM INTO on a separate WAL-safe connection
+   procedure Backup_Database (DB_Path : String; Dest_Path : String);
+
+   function Make_Backup_Path
+     (Backup_Dir : String;
+      Ts_Ms      : Monitor.Time.Timestamp_Ms) return String;
+
+   procedure Rotate_Backups
+     (Backup_Dir : String;
+      Keep_Count : Natural;
+      Prefix     : String := "kostal_monitor_backup_";
+      Suffix     : String := ".db");
+
+   function Has_Recent_Backup
+     (Backup_Dir      : String;
+      Max_Age_Seconds : Positive;
+      Prefix          : String := "kostal_monitor_backup_";
+      Suffix          : String := ".db") return Boolean;
+
 private
 
    type Writer_Handle is limited record

@@ -100,6 +100,7 @@ The React dashboard connects to `ws://<host>:<port>/ws` for server-pushed update
 | Endpoint | Description |
 |---|---|
 | `GET /metrics` | Prometheus text exposition format (`0.0.4`) with live powers, voltages, currents, frequency, PF, energy counters, battery SOC, MPPT strings, poller health/RTT, active events, and cached SQLite stats |
+| `GET /api/health` | Liveness/readiness check returning HTTP `200` (`status: "ok"`) when the DB writer and all enabled pollers are healthy, or HTTP `503` (`"degraded"` / `"unhealthy"` / `"stopping"`) otherwise |
 | `GET /api/live` | Latest telemetry snapshot (inverter, MPPT, battery, KSEM incl. per-phase `va`/`var`, derived balance, poller stats) |
 | `GET /api/history?from=<ms>&to=<ms>&buckets=<n>` | Time series (raw millisecond resolution for short windows, automatic SQL bucketing with min/max for longer windows) |
 | `GET /api/mppt/history?from=<ms>&to=<ms>&buckets=<n>` | Per-string MPPT time series (V, A, W) |
@@ -475,6 +476,18 @@ CREATE INDEX IF NOT EXISTS idx_daily_ts ON daily_summary (day_ts_ms);
 - **Storage size & ring-buffer overflow**: Including the secondary `ts_ms` indexes, `--max-samples` defaults to `2000000` rows per table (≈ `1 GB`). The database operates as a strict FIFO ring buffer and automatically evicts the oldest-inserted entries from `inverter_samples` (including matching `mppt_samples` by `sample_id`) and independently from `ksem_samples`. At the default decimated write intervals (`2000 ms` KSEM / `5000 ms` inverter), `1 GB` holds ~**46 days** of KSEM data and ~**115 days** of inverter data.
 - **Permanent rollups**: `hourly_summary` and `daily_summary` are updated incrementally inside the same write transaction and are **exempt** from both `--max-samples` FIFO eviction and `--retention-days` pruning, preserving monthly/yearly yield, grid import/export, autarky, peak PV/load, and voltage/frequency bounds across ring-buffer rotation.
 
+### Automated Online SQLite Backups
+
+KostalMonitor supports scheduled, WAL-safe online backups via `VACUUM INTO` running on a separate read-only connection (so active writes are never blocked). Backups are configured exclusively via `kostal_monitor.conf`, environment variables, or CLI flags (not via the web UI):
+
+| CLI Flag | Config Key | Env Var | Default | Description |
+|---|---|---|---|---|
+| `--backup-dir <dir>` | `backup_dir` | `KOSTAL_BACKUP_DIR` | *(empty = disabled)* | Target directory for `kostal_monitor_backup_<YYYYMMDD_HHMMSS>.db` files |
+| `--backup-interval-hours <h>` | `backup_interval_hours` | `KOSTAL_BACKUP_INTERVAL_HOURS` | `24` | Backup interval in hours (`0` = disabled) |
+| `--backup-keep <n>` | `backup_keep` | `KOSTAL_BACKUP_KEEP` | `7` | Number of newest backup files to keep (`0` = unlimited) |
+
+On Raspberry Pi under `systemd` hardening (`ProtectSystem=strict`), place `backup_dir` inside `ReadWritePaths` (e.g. `/var/lib/kostal-monitor/backups`) or add your custom directory to `ReadWritePaths=` in `kostal-monitor.service`. Backups are written to a `.tmp` file first and atomically renamed upon completion.
+
 ## Tests
 
 ```bash
@@ -500,9 +513,15 @@ curl -fsSL https://raw.githubusercontent.com/flottokarotto/kostalMonitor/master/
 sudo ./deploy/install-rpi.sh --inverter-host 192.168.1.50 --ksem-host 192.168.1.100
 ```
 
-Re-running the script updates the repository, rebuilds, and restarts the service while preserving `/etc/kostal_monitor.conf` and `/var/lib/kostal-monitor/kostal_monitor.db`.
+Re-running the script updates the repository, rebuilds, and restarts the service while preserving `/etc/kostal_monitor.conf` and `/var/lib/kostal-monitor/kostal_monitor.db`. For fast subsequent updates (skipping system package, Node.js, Alire, and toolchain setup checks), use:
 
-Common options: `--http-port <port>`, `--install-dir <dir>`, `--data-dir <dir>`, `--skip-frontend`, `--uninstall`.
+```bash
+sudo /opt/kostalMonitor/deploy/install-rpi.sh --update
+```
+
+Common options: `--http-port <port>`, `--install-dir <dir>`, `--data-dir <dir>`, `--skip-frontend`, `--update`, `--uninstall`.
+
+The installed unit uses **`Type=notify` with `WatchdogSec=60`**: KostalMonitor sends `READY=1`, periodic `WATCHDOG=1` pings (only while the DB writer heartbeat is healthy), and `STOPPING=1` over `$NOTIFY_SOCKET` with zero external `libsystemd` dependency, allowing `systemd` to restart the service automatically if it ever hangs.
 
 ```bash
 sudo systemctl status kostal-monitor

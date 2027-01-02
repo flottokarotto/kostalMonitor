@@ -2,6 +2,8 @@
 --  Copyright (c) 2026 Florian Fischer
 --  SPDX-License-Identifier: MIT
 
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+
 package body Monitor.State is
 
    use type Interfaces.Unsigned_64;
@@ -24,6 +26,7 @@ package body Monitor.State is
          Shutdown                := False;
          Inv_Stats_Data.Enabled  := Inv_Enabled;
          KSEM_Stats_Data.Enabled := KSEM_Enabled;
+         DB_Health               := (others => <>);
       end Initialize;
 
       -----------------------
@@ -162,6 +165,69 @@ package body Monitor.State is
       begin
          KSEM_Stats_Data := Stats;
       end Set_KSEM_Stats;
+
+      ------------------------------
+      -- Report_DB_Writer_Started --
+      ------------------------------
+
+      procedure Report_DB_Writer_Started
+        (Now_Mono_Ms : Interfaces.Integer_64;
+         Now_Wall_Ms : Monitor.Time.Timestamp_Ms)
+      is
+      begin
+         DB_Health :=
+           (Writer_Started     => True,
+            Writer_OK          => True,
+            Last_Flush_Mono_Ms => Now_Mono_Ms,
+            Last_Flush_Wall_Ms => Now_Wall_Ms,
+            Consecutive_Errors => 0,
+            Last_Error         => Null_Unbounded_String);
+      end Report_DB_Writer_Started;
+
+      ---------------------
+      -- Report_DB_Flush --
+      ---------------------
+
+      procedure Report_DB_Flush
+        (Success     : Boolean;
+         Now_Mono_Ms : Interfaces.Integer_64;
+         Now_Wall_Ms : Monitor.Time.Timestamp_Ms;
+         Err_Msg     : String := "")
+      is
+      begin
+         if Success then
+            DB_Health.Writer_OK          := True;
+            DB_Health.Consecutive_Errors := 0;
+            DB_Health.Last_Error         := Null_Unbounded_String;
+            DB_Health.Last_Flush_Mono_Ms := Now_Mono_Ms;
+            DB_Health.Last_Flush_Wall_Ms := Now_Wall_Ms;
+         else
+            DB_Health.Consecutive_Errors := DB_Health.Consecutive_Errors + 1;
+            DB_Health.Last_Error         := To_Unbounded_String (Err_Msg);
+            if DB_Health.Consecutive_Errors >= 3 then
+               DB_Health.Writer_OK := False;
+            end if;
+         end if;
+      end Report_DB_Flush;
+
+      ----------------------------
+      -- Report_DB_Writer_Fatal --
+      ----------------------------
+
+      procedure Report_DB_Writer_Fatal (Err_Msg : String) is
+      begin
+         DB_Health.Writer_OK  := False;
+         DB_Health.Last_Error := To_Unbounded_String (Err_Msg);
+      end Report_DB_Writer_Fatal;
+
+      -------------------
+      -- Get_DB_Health --
+      -------------------
+
+      function Get_DB_Health return DB_Health_Status is
+      begin
+         return DB_Health;
+      end Get_DB_Health;
 
       --------------------
       -- Drain_Inverter --

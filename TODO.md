@@ -29,10 +29,10 @@ Planned and potential enhancements for **KostalMonitor**.
 
 ## 5. Raspberry Pi Operations & Maintenance
 
-- [ ] Add consistent online SQLite backup via `VACUUM INTO` (download action in the System tab + optional daily `systemd` timer)
-- [ ] Expose `GET /api/health` returning HTTP `200` / `503` based on poller connectivity and DB writer health
-- [ ] Support `systemd` watchdog (`WatchdogSec`) for automatic recovery on hangs
-- [ ] Add a fast `deploy/install-rpi.sh --update` mode (skip system/toolchain setup checks)
+- [x] Add consistent online SQLite backup via `VACUUM INTO` (configured via `kostal_monitor.conf` / CLI with retention rotation, WAL-safe, non-blocking)
+- [x] Expose `GET /api/health` returning HTTP `200` / `503` based on poller connectivity and DB writer health
+- [x] Support `systemd` watchdog (`WatchdogSec`) for automatic recovery on hangs
+- [x] Add a fast `deploy/install-rpi.sh --update` mode (skip system/toolchain setup checks)
 
 ## 6. Energy Tariff & Cost Calculation
 

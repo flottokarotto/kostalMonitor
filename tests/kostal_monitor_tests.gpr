@@ -5,6 +5,7 @@ with "aws.gpr";
 
 project Kostal_Monitor_Tests is
 
+   for Languages use ("Ada", "C");
    for Source_Dirs use (".", "../src");
    for Excluded_Source_Files use ("kostal_monitor.adb");
    for Object_Dir use "obj";
@@ -13,6 +14,7 @@ project Kostal_Monitor_Tests is
 
    package Compiler is
       for Default_Switches ("Ada") use ("-gnat2022", "-gnatwa", "-g", "-Og", "-gnata");
+      for Default_Switches ("C") use ("-g", "-Og", "-Wall", "-Wextra");
    end Compiler;
 
    package Binder is

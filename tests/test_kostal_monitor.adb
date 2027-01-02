@@ -5,10 +5,13 @@
 with Ada.Numerics;
 with Ada.Numerics.Long_Elementary_Functions;
 with Ada.Directories;
+with Ada.Environment_Variables;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;           use Ada.Text_IO;
 with Interfaces;            use Interfaces;
+with Interfaces.C;
+with Interfaces.C.Strings;
 
 with Ada_JSON;
 with Ada_Modbus;
@@ -21,6 +24,7 @@ with Monitor.Metrics;
 with Monitor.Modbus_Kostal;
 with Monitor.Modbus_KSEM;
 with Monitor.Simulator;
+with Monitor.Systemd;
 with Monitor.Time;
 with Monitor.Types; use Monitor.Types;
 
@@ -1932,6 +1936,276 @@ procedure Test_Kostal_Monitor is
       Cleanup_DB;
    end Test_Long_Term_Rollups;
 
+   procedure Test_Online_Backup is
+      Bdir : constant String := "/tmp/kostal_backup_unit_test";
+      W    : Monitor.Database.Writer_Handle;
+      Base : constant Monitor.Time.Timestamp_Ms := 1_766_232_000_000;
+      Dest : constant String := Monitor.Database.Make_Backup_Path (Bdir, Base);
+      Keep_Other : constant String := Bdir & "/unrelated.txt";
+
+      procedure Cleanup_Backup_Dir is
+      begin
+         if Ada.Directories.Exists (Bdir) then
+            Ada.Directories.Delete_Tree (Bdir);
+         end if;
+      exception
+         when others =>
+            null;
+      end Cleanup_Backup_Dir;
+
+      procedure Touch_File (Path : String) is
+         F : File_Type;
+      begin
+         Create (F, Out_File, Path);
+         Put_Line (F, "test");
+         Close (F);
+      end Touch_File;
+   begin
+      Put_Line ("--- Online SQLite Backup (VACUUM INTO) & Rotation Tests ---");
+      Cleanup_DB;
+      Cleanup_Backup_Dir;
+
+      Assert (Contains (Dest, "/kostal_monitor_backup_"),
+              "Make_Backup_Path generates expected filename prefix");
+
+      Monitor.Database.Initialize_Schema (Tmp_DB);
+      Monitor.Database.Open_Writer (W, Tmp_DB);
+
+      --  Keep Writer_Handle open in WAL mode while performing live writes + backup
+      declare
+         Inv_B : constant Inverter_Sample_Array (1 .. 2) :=
+           [1 => (Ts_Ms => Base, AC_Power_W => 1200.0, DC_Power_W => 1300.0,
+                  AC_Energy_Wh => 10_000.0, Valid => True, others => <>),
+            2 => (Ts_Ms => Base + 5_000, AC_Power_W => 1400.0, DC_Power_W => 1500.0,
+                  AC_Energy_Wh => 10_002.0, Valid => True, others => <>)];
+         KSEM_B : constant KSEM_Sample_Array (1 .. 2) :=
+           [1 => (Ts_Ms => Base, Total_Power_W => 300.0, Frequency_Hz => 50.01,
+                  Total_Imp_Wh => 5_000.0, Total_Exp_Wh => 2_000.0,
+                  Valid => True, others => <>),
+            2 => (Ts_Ms => Base + 2_000, Total_Power_W => 350.0, Frequency_Hz => 50.02,
+                  Total_Imp_Wh => 5_001.0, Total_Exp_Wh => 2_000.0,
+                  Valid => True, others => <>)];
+      begin
+         Monitor.Database.Flush_Batch (W, Inv_B, KSEM_B);
+      end;
+
+      Monitor.Database.Backup_Database (Tmp_DB, Dest);
+
+      Assert (Ada.Directories.Exists (Dest),
+              "Backup_Database created destination file while WAL writer is open");
+      Assert (not Ada.Directories.Exists (Dest & ".tmp"),
+              "Backup_Database cleaned up temporary .tmp file");
+
+      declare
+         Orig_S : constant DB_Stats := Monitor.Database.Get_DB_Stats (Tmp_DB);
+         Back_S : constant DB_Stats := Monitor.Database.Get_DB_Stats (Dest);
+      begin
+         Assert (Back_S.Inverter_Rows = Orig_S.Inverter_Rows
+                 and then Back_S.KSEM_Rows = Orig_S.KSEM_Rows
+                 and then Back_S.Hourly_Rows = Orig_S.Hourly_Rows
+                 and then Back_S.Daily_Rows = Orig_S.Daily_Rows
+                 and then Back_S.Inverter_Rows = 2,
+                 "Backup DB matches active WAL DB row counts (2/2/rollups)");
+      end;
+
+      Assert (Monitor.Database.Has_Recent_Backup (Bdir, 3_600),
+              "Has_Recent_Backup detects freshly created backup");
+
+      Monitor.Database.Close_Writer (W);
+
+      --  Verify FIFO backup rotation keeps only newest Keep_Count files and ignores unrelated files
+      Touch_File (Bdir & "/kostal_monitor_backup_20250101_000001.db");
+      Touch_File (Bdir & "/kostal_monitor_backup_20250102_000001.db");
+      Touch_File (Bdir & "/kostal_monitor_backup_20250103_000001.db");
+      Touch_File (Bdir & "/kostal_monitor_backup_20250104_000001.db");
+      Touch_File (Bdir & "/kostal_monitor_backup_20250105_000001.db");
+      Touch_File (Keep_Other);
+
+      --  With Dest (20251220_...) plus 5 files above = 6 backups -> keep 2
+      Monitor.Database.Rotate_Backups (Bdir, Keep_Count => 2);
+
+      Assert (not Ada.Directories.Exists (Bdir & "/kostal_monitor_backup_20250101_000001.db")
+              and then not Ada.Directories.Exists (Bdir & "/kostal_monitor_backup_20250102_000001.db")
+              and then not Ada.Directories.Exists (Bdir & "/kostal_monitor_backup_20250103_000001.db")
+              and then not Ada.Directories.Exists (Bdir & "/kostal_monitor_backup_20250104_000001.db"),
+              "Rotate_Backups removed 4 oldest backups");
+      Assert (Ada.Directories.Exists (Bdir & "/kostal_monitor_backup_20250105_000001.db")
+              and then Ada.Directories.Exists (Dest),
+              "Rotate_Backups preserved 2 newest backups");
+      Assert (Ada.Directories.Exists (Keep_Other),
+              "Rotate_Backups ignored unrelated files");
+
+      Cleanup_Backup_Dir;
+      Cleanup_DB;
+   end Test_Online_Backup;
+
+   procedure Test_Health_JSON is
+      Snap    : Live_Snapshot;
+      DB_H    : DB_Health_Status;
+      Healthy : Boolean;
+      Body_J  : Unbounded_String;
+      Res     : Ada_JSON.Read_Result;
+   begin
+      Put_Line ("--- Health Endpoint JSON Tests ---");
+      Snap.Start_Time_Ms        := 1_000;
+      Snap.Now_Ms               := 11_000;
+      Snap.Inv_Stats.Enabled    := True;
+      Snap.Inv_Stats.Connected  := True;
+      Snap.KSEM_Stats.Enabled   := True;
+      Snap.KSEM_Stats.Connected := True;
+
+      DB_H :=
+        (Writer_Started     => True,
+         Writer_OK          => True,
+         Last_Flush_Mono_Ms => 10_000,
+         Last_Flush_Wall_Ms => 10_500,
+         Consecutive_Errors => 0,
+         Last_Error         => Null_Unbounded_String);
+
+      --  1. Healthy
+      Monitor.JSON.Build_Health_JSON (Snap, DB_H, 12_000, 1_000, False, Healthy, Body_J);
+      Res := Ada_JSON.Read (To_String (Body_J));
+      Assert (Healthy and then Res.Success
+              and then String'(Ada_JSON.Get (Res.Value, "status")) = "ok"
+              and then Boolean'(Ada_JSON.Get (Res.Value, "healthy"))
+              and then Integer'(Ada_JSON.Get (Res.Value, "uptime_s")) = 10,
+              "Build_Health_JSON reports ok/healthy when DB and enabled pollers are connected");
+
+      --  2. Degraded (enabled KSEM disconnected)
+      Snap.KSEM_Stats.Connected := False;
+      Monitor.JSON.Build_Health_JSON (Snap, DB_H, 12_000, 1_000, False, Healthy, Body_J);
+      Res := Ada_JSON.Read (To_String (Body_J));
+      Assert (not Healthy and then Res.Success
+              and then String'(Ada_JSON.Get (Res.Value, "status")) = "degraded",
+              "Build_Health_JSON reports degraded when enabled KSEM is disconnected");
+
+      --  3. Unhealthy (stale DB writer heartbeat)
+      Snap.KSEM_Stats.Connected := True;
+      Monitor.JSON.Build_Health_JSON (Snap, DB_H, 50_000, 1_000, False, Healthy, Body_J);
+      Res := Ada_JSON.Read (To_String (Body_J));
+      Assert (not Healthy and then Res.Success
+              and then String'(Ada_JSON.Get (Res.Value, "status")) = "unhealthy",
+              "Build_Health_JSON reports unhealthy when DB writer flush is stale");
+
+      --  4. Unhealthy (consecutive DB errors)
+      DB_H.Consecutive_Errors := 3;
+      DB_H.Writer_OK := False;
+      Monitor.JSON.Build_Health_JSON (Snap, DB_H, 12_000, 1_000, False, Healthy, Body_J);
+      Res := Ada_JSON.Read (To_String (Body_J));
+      Assert (not Healthy and then Res.Success
+              and then String'(Ada_JSON.Get (Res.Value, "status")) = "unhealthy",
+              "Build_Health_JSON reports unhealthy when DB writer failed");
+
+      --  5. Stopping
+      DB_H.Consecutive_Errors := 0;
+      DB_H.Writer_OK := True;
+      Monitor.JSON.Build_Health_JSON (Snap, DB_H, 12_000, 1_000, True, Healthy, Body_J);
+      Res := Ada_JSON.Read (To_String (Body_J));
+      Assert (not Healthy and then Res.Success
+              and then String'(Ada_JSON.Get (Res.Value, "status")) = "stopping",
+              "Build_Health_JSON reports stopping during shutdown");
+   end Test_Health_JSON;
+
+   procedure Test_Systemd_Watchdog is
+      package Env renames Ada.Environment_Variables;
+      use type Interfaces.C.int;
+
+      function C_Bind (Path : Interfaces.C.Strings.chars_ptr) return Interfaces.C.int
+        with Import, Convention => C, External_Name => "kostal_test_dgram_bind";
+
+      function C_Recv
+        (FD      : Interfaces.C.int;
+         Buf     : Interfaces.C.Strings.chars_ptr;
+         Buf_Len : Interfaces.C.int) return Interfaces.C.int
+        with Import, Convention => C, External_Name => "kostal_test_dgram_recv";
+
+      procedure C_Close
+        (FD   : Interfaces.C.int;
+         Path : Interfaces.C.Strings.chars_ptr)
+        with Import, Convention => C, External_Name => "kostal_test_dgram_close";
+
+      function C_Getpid return Interfaces.C.long
+        with Import, Convention => C, External_Name => "kostal_getpid";
+
+      Sock_Path : constant String :=
+        "/tmp/kostal_sd_test_" &
+        Ada.Strings.Fixed.Trim (Long_Integer'Image (Long_Integer (C_Getpid)), Ada.Strings.Both) &
+        ".sock";
+      C_Path : Interfaces.C.Strings.chars_ptr := Interfaces.C.Strings.New_String (Sock_Path);
+      FD     : Interfaces.C.int := -1;
+
+      function Recv_Msg return String is
+         Buf : Interfaces.C.Strings.chars_ptr :=
+           Interfaces.C.Strings.New_String ([1 .. 128 => ' ']);
+         N   : constant Interfaces.C.int := C_Recv (FD, Buf, 128);
+      begin
+         if N <= 0 then
+            Interfaces.C.Strings.Free (Buf);
+            return "";
+         end if;
+         declare
+            S : constant String := Interfaces.C.Strings.Value (Buf);
+         begin
+            Interfaces.C.Strings.Free (Buf);
+            return S;
+         end;
+      end Recv_Msg;
+
+      procedure Clear_Env is
+      begin
+         Env.Clear ("NOTIFY_SOCKET");
+         Env.Clear ("WATCHDOG_USEC");
+         Env.Clear ("WATCHDOG_PID");
+      end Clear_Env;
+   begin
+      Put_Line ("--- systemd sd_notify & Watchdog Tests ---");
+      Clear_Env;
+
+      Assert (Monitor.Systemd.Watchdog_Interval_Ms = 0,
+              "Watchdog_Interval_Ms is 0 when WATCHDOG_USEC is unset");
+
+      Env.Set ("WATCHDOG_USEC", "60000000");
+      Assert (Monitor.Systemd.Watchdog_Interval_Ms = 60_000,
+              "Watchdog_Interval_Ms parses WATCHDOG_USEC=60000000 -> 60000 ms");
+
+      Env.Set ("WATCHDOG_PID", "1");
+      Assert (Monitor.Systemd.Watchdog_Interval_Ms = 0,
+              "Watchdog_Interval_Ms returns 0 when WATCHDOG_PID does not match");
+
+      Env.Set ("WATCHDOG_PID",
+               Ada.Strings.Fixed.Trim (Long_Integer'Image (Long_Integer (C_Getpid)), Ada.Strings.Both));
+      Assert (Monitor.Systemd.Watchdog_Interval_Ms = 60_000,
+              "Watchdog_Interval_Ms matches own WATCHDOG_PID");
+
+      Assert (not Monitor.Systemd.Notify ("READY=1"),
+              "Notify returns False safely when NOTIFY_SOCKET is unset");
+
+      FD := C_Bind (C_Path);
+      Assert (FD >= 0, "Bound temporary AF_UNIX SOCK_DGRAM test socket");
+
+      Env.Set ("NOTIFY_SOCKET", Sock_Path);
+      Monitor.Systemd.Notify_Ready;
+      Assert (Recv_Msg = "READY=1", "Notify_Ready delivers READY=1 datagram");
+
+      Monitor.Systemd.Notify_Watchdog;
+      Assert (Recv_Msg = "WATCHDOG=1", "Notify_Watchdog delivers WATCHDOG=1 datagram");
+
+      Monitor.Systemd.Notify_Stopping;
+      Assert (Recv_Msg = "STOPPING=1", "Notify_Stopping delivers STOPPING=1 datagram");
+
+      C_Close (FD, C_Path);
+      Interfaces.C.Strings.Free (C_Path);
+      Clear_Env;
+   exception
+      when others =>
+         if FD >= 0 then
+            C_Close (FD, C_Path);
+         end if;
+         Interfaces.C.Strings.Free (C_Path);
+         Clear_Env;
+         raise;
+   end Test_Systemd_Watchdog;
+
 begin
    Put_Line ("=== kostal_monitor Integration Tests ===");
    Test_Time_Clock;
@@ -1939,6 +2213,9 @@ begin
    Test_Database_Overflow;
    Test_Clock_Jump_And_Migration;
    Test_Long_Term_Rollups;
+   Test_Online_Backup;
+   Test_Health_JSON;
+   Test_Systemd_Watchdog;
    Test_Event_Recorder;
    Test_PT1_Filter;
    Test_Grid_Quality;

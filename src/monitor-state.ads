@@ -52,6 +52,18 @@ package Monitor.State is
       procedure Set_Inverter_Stats (Stats : Poller_Stats);
       procedure Set_KSEM_Stats (Stats : Poller_Stats);
 
+      --  DB writer liveness & health tracking
+      procedure Report_DB_Writer_Started
+        (Now_Mono_Ms : Interfaces.Integer_64;
+         Now_Wall_Ms : Monitor.Time.Timestamp_Ms);
+      procedure Report_DB_Flush
+        (Success     : Boolean;
+         Now_Mono_Ms : Interfaces.Integer_64;
+         Now_Wall_Ms : Monitor.Time.Timestamp_Ms;
+         Err_Msg     : String := "");
+      procedure Report_DB_Writer_Fatal (Err_Msg : String);
+      function Get_DB_Health return DB_Health_Status;
+
       --  Drain queued samples & events for batched SQLite inserts
       procedure Drain_Inverter
         (Target : out Inverter_Sample_Array;
@@ -127,6 +139,7 @@ package Monitor.State is
       Active_Inv_Events  : Natural := 0;
       Active_KSEM_Events : Natural := 0;
       Demo_Pending       : Boolean := False;
+      DB_Health          : DB_Health_Status;
    end Live_State;
 
 end Monitor.State;

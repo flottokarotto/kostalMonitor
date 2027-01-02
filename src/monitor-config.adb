@@ -104,6 +104,12 @@ package body Monitor.Config is
          Cfg.Max_Samples := Parse_Natural (V, K);
       elsif K = "max_events" or else K = "max-events" then
          Cfg.Max_Events := Parse_Natural (V, K);
+      elsif K = "backup_dir" or else K = "backup-dir" then
+         Cfg.Backup_Dir := To_Unbounded_String (V);
+      elsif K = "backup_interval_hours" or else K = "backup-interval-hours" then
+         Cfg.Backup_Interval_Hours := Parse_Natural (V, K);
+      elsif K = "backup_keep" or else K = "backup-keep" then
+         Cfg.Backup_Keep := Parse_Natural (V, K);
       elsif K = "event_v_high" or else K = "event-v-high" then
          Cfg.Events.Voltage_High_V := Parse_Float (V, K);
       elsif K = "event_v_low" or else K = "event-v-low" then
@@ -197,6 +203,16 @@ package body Monitor.Config is
       if Env.Exists ("KOSTAL_MAX_SAMPLES") then
          Cfg.Max_Samples := Parse_Natural (Env.Value ("KOSTAL_MAX_SAMPLES"), "KOSTAL_MAX_SAMPLES");
       end if;
+      if Env.Exists ("KOSTAL_BACKUP_DIR") then
+         Cfg.Backup_Dir := To_Unbounded_String (Env.Value ("KOSTAL_BACKUP_DIR"));
+      end if;
+      if Env.Exists ("KOSTAL_BACKUP_INTERVAL_HOURS") then
+         Cfg.Backup_Interval_Hours :=
+           Parse_Natural (Env.Value ("KOSTAL_BACKUP_INTERVAL_HOURS"), "KOSTAL_BACKUP_INTERVAL_HOURS");
+      end if;
+      if Env.Exists ("KOSTAL_BACKUP_KEEP") then
+         Cfg.Backup_Keep := Parse_Natural (Env.Value ("KOSTAL_BACKUP_KEEP"), "KOSTAL_BACKUP_KEEP");
+      end if;
 
       --  First pass: find --config if provided
       for J in 1 .. CL.Argument_Count loop
@@ -270,6 +286,15 @@ package body Monitor.Config is
             elsif Arg = "--max-events" then
                Advance_Arg (Arg);
                Cfg.Max_Events := Parse_Natural (CL.Argument (I), Arg);
+            elsif Arg = "--backup-dir" then
+               Advance_Arg (Arg);
+               Cfg.Backup_Dir := To_Unbounded_String (CL.Argument (I));
+            elsif Arg = "--backup-interval-hours" then
+               Advance_Arg (Arg);
+               Cfg.Backup_Interval_Hours := Parse_Natural (CL.Argument (I), Arg);
+            elsif Arg = "--backup-keep" then
+               Advance_Arg (Arg);
+               Cfg.Backup_Keep := Parse_Natural (CL.Argument (I), Arg);
             elsif Arg = "--event-v-high" then
                Advance_Arg (Arg);
                Cfg.Events.Voltage_High_V := Parse_Float (CL.Argument (I), Arg);
@@ -351,6 +376,9 @@ package body Monitor.Config is
       Put_Line ("  --retention-days <days>      Delete rows older than N days (0 = unlimited)");
       Put_Line ("  --max-samples <n>               Max rows per table before eviction (0 = unlimited, default: 2000000)");
       Put_Line ("  --max-events <n>                Max recorded events before eviction (0 = unlimited, default: 10000)");
+      Put_Line ("  --backup-dir <dir>              Directory for online VACUUM INTO backups (empty = disabled)");
+      Put_Line ("  --backup-interval-hours <h>     Backup interval in hours (0 = disabled, default: 24)");
+      Put_Line ("  --backup-keep <n>               Number of backups to retain (0 = unlimited, default: 7)");
       Put_Line ("  --event-v-high <V>              Over-voltage threshold in V (default: 253.0)");
       Put_Line ("  --event-v-low <V>               Under-voltage threshold in V (default: 207.0)");
       Put_Line ("  --event-v-unbalance <pct>       Voltage unbalance threshold in % (default: 2.0)");

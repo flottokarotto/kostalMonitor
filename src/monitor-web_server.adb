@@ -257,6 +257,29 @@ package body Monitor.Web_Server is
             end;
          end;
 
+      elsif URI = "/api/health" then
+         declare
+            Snap      : constant Monitor.Types.Live_Snapshot :=
+              Monitor.State.Live_State.Get_Snapshot;
+            DB_Health : constant Monitor.Types.DB_Health_Status :=
+              Monitor.State.Live_State.Get_DB_Health;
+            Now_M     : constant Integer_64 := Monitor.Time.Monotonic_Ms;
+            Healthy   : Boolean;
+            Body_JSON : Unbounded_String;
+         begin
+            Monitor.JSON.Build_Health_JSON
+              (Snap              => Snap,
+               DB_Health         => DB_Health,
+               Now_Mono_Ms       => Now_M,
+               Flush_Interval_Ms => Curr_Cfg.Flush_Interval_Ms,
+               Shutting_Down     => Monitor.State.Live_State.Is_Shutdown,
+               Healthy           => Healthy,
+               Body_JSON         => Body_JSON);
+            return JSON_Response
+              (Body_JSON,
+               (if Healthy then AWS.Messages.S200 else AWS.Messages.S503));
+         end;
+
       elsif URI = "/api/live" then
          return JSON_Response
            (Monitor.JSON.Live_Snapshot_JSON (Monitor.State.Live_State.Get_Snapshot));

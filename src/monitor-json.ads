@@ -61,4 +61,13 @@ package Monitor.JSON is
       Max_Events     : Natural;
       Thresholds     : Event_Thresholds) return Unbounded_String;
 
+   procedure Build_Health_JSON
+     (Snap              : Live_Snapshot;
+      DB_Health         : DB_Health_Status;
+      Now_Mono_Ms       : Interfaces.Integer_64;
+      Flush_Interval_Ms : Positive;
+      Shutting_Down     : Boolean;
+      Healthy           : out Boolean;
+      Body_JSON         : out Unbounded_String);
+
 end Monitor.JSON;

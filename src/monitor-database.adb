@@ -2,6 +2,10 @@
 --  Copyright (c) 2026 Florian Fischer
 --  SPDX-License-Identifier: MIT
 
+with Ada.Calendar;
+with Ada.Calendar.Arithmetic;
+with Ada.Calendar.Formatting;
+with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Exceptions;
@@ -3163,5 +3167,266 @@ package body Monitor.Database is
          Close (DB);
          return Stats;
    end Get_DB_Stats;
+
+   function Matches_Backup_Name
+     (Name   : String;
+      Prefix : String;
+      Suffix : String) return Boolean
+   is
+   begin
+      return Name'Length > Prefix'Length + Suffix'Length
+        and then Name (Name'First .. Name'First + Prefix'Length - 1) = Prefix
+        and then Name (Name'Last - Suffix'Length + 1 .. Name'Last) = Suffix;
+   end Matches_Backup_Name;
+
+   function Trim_Trailing_Slash (Dir : String) return String is
+      Last : Natural := Dir'Last;
+   begin
+      while Last > Dir'First and then Dir (Last) = '/' loop
+         Last := Last - 1;
+      end loop;
+      return Dir (Dir'First .. Last);
+   end Trim_Trailing_Slash;
+
+   function Two_Digits (Val : Natural) return String is
+      D1 : constant Character := Character'Val (Character'Pos ('0') + (Val / 10) mod 10);
+      D2 : constant Character := Character'Val (Character'Pos ('0') + Val mod 10);
+   begin
+      return [1 => D1, 2 => D2];
+   end Two_Digits;
+
+   function Four_Digits (Val : Natural) return String is
+      Img : constant String := Ada.Strings.Fixed.Trim (Val'Image, Ada.Strings.Both);
+   begin
+      if Img'Length >= 4 then
+         return Img;
+      end if;
+      return (1 .. 4 - Img'Length => '0') & Img;
+   end Four_Digits;
+
+   ---------------------
+   -- Backup_Database --
+   ---------------------
+
+   procedure Backup_Database (DB_Path : String; Dest_Path : String) is
+      use type Ada.Directories.File_Kind;
+      Tmp_Path : constant String := Dest_Path & ".tmp";
+      Dir_Path : constant String := Ada.Directories.Containing_Directory (Dest_Path);
+      DB       : DB_Descriptor := null;
+      Stmt     : Sql_Statement := null;
+      RC       : Integer;
+   begin
+      if Dir_Path'Length > 0 and then not Ada.Directories.Exists (Dir_Path) then
+         Ada.Directories.Create_Path (Dir_Path);
+      end if;
+
+      if Ada.Directories.Exists (Tmp_Path)
+        and then Ada.Directories.Kind (Tmp_Path) = Ada.Directories.Ordinary_File
+      then
+         Ada.Directories.Delete_File (Tmp_Path);
+      end if;
+
+      Open_Read_Only (DB, DB_Path);
+      Prepare (DB, "VACUUM INTO ?;", Stmt);
+      Bind (Stmt, 1, Tmp_Path);
+      RC := Step (Stmt);
+      if RC /= SQLITE_DONE then
+         raise Program_Error with "VACUUM INTO returned SQLite code" & RC'Image;
+      end if;
+      Finalize (Stmt);
+      Stmt := null;
+      Close (DB);
+      DB := null;
+
+      if Ada.Directories.Exists (Dest_Path)
+        and then Ada.Directories.Kind (Dest_Path) = Ada.Directories.Ordinary_File
+      then
+         Ada.Directories.Delete_File (Dest_Path);
+      end if;
+      Ada.Directories.Rename (Old_Name => Tmp_Path, New_Name => Dest_Path);
+   exception
+      when others =>
+         if Stmt /= null then
+            Finalize (Stmt);
+         end if;
+         if DB /= null then
+            Close (DB);
+         end if;
+         if Ada.Directories.Exists (Tmp_Path) then
+            begin
+               Ada.Directories.Delete_File (Tmp_Path);
+            exception
+               when others =>
+                  null;
+            end;
+         end if;
+         raise;
+   end Backup_Database;
+
+   ----------------------
+   -- Make_Backup_Path --
+   ----------------------
+
+   function Make_Backup_Path
+     (Backup_Dir : String;
+      Ts_Ms      : Monitor.Time.Timestamp_Ms) return String
+   is
+      use type Ada.Calendar.Time;
+      Unix_Epoch : constant Ada.Calendar.Time :=
+        Ada.Calendar.Formatting.Time_Of
+          (Year      => 1970,
+           Month     => 1,
+           Day       => 1,
+           Time_Zone => 0);
+      Days   : constant Ada.Calendar.Arithmetic.Day_Count :=
+        Ada.Calendar.Arithmetic.Day_Count (Ts_Ms / 86_400_000);
+      Rem_Ms : constant Integer_64 := Ts_Ms mod 86_400_000;
+      T      : constant Ada.Calendar.Time :=
+        Ada.Calendar.Arithmetic."+" (Unix_Epoch, Days) + Duration (Rem_Ms / 1_000);
+      Year   : Ada.Calendar.Year_Number;
+      Month  : Ada.Calendar.Month_Number;
+      Day    : Ada.Calendar.Day_Number;
+      Hour   : Ada.Calendar.Formatting.Hour_Number;
+      Minute : Ada.Calendar.Formatting.Minute_Number;
+      Second : Ada.Calendar.Formatting.Second_Number;
+      Sub    : Ada.Calendar.Formatting.Second_Duration;
+      Dir    : constant String := Trim_Trailing_Slash (Backup_Dir);
+      Stamp  : String (1 .. 15);
+   begin
+      Ada.Calendar.Formatting.Split
+        (Date       => T,
+         Year       => Year,
+         Month      => Month,
+         Day        => Day,
+         Hour       => Hour,
+         Minute     => Minute,
+         Second     => Second,
+         Sub_Second => Sub,
+         Time_Zone  => 0);
+      pragma Unreferenced (Sub);
+      Stamp :=
+        Four_Digits (Natural (Year))
+        & Two_Digits (Natural (Month))
+        & Two_Digits (Natural (Day))
+        & "_"
+        & Two_Digits (Natural (Hour))
+        & Two_Digits (Natural (Minute))
+        & Two_Digits (Natural (Second));
+      return
+        (if Dir = "/" then "/kostal_monitor_backup_" & Stamp & ".db"
+         else Dir & "/kostal_monitor_backup_" & Stamp & ".db");
+   end Make_Backup_Path;
+
+   --------------------
+   -- Rotate_Backups --
+   --------------------
+
+   procedure Rotate_Backups
+     (Backup_Dir : String;
+      Keep_Count : Natural;
+      Prefix     : String := "kostal_monitor_backup_";
+      Suffix     : String := ".db")
+   is
+      package String_Vectors is new Ada.Containers.Indefinite_Vectors
+        (Index_Type   => Positive,
+         Element_Type => String);
+      package String_Sorting is new String_Vectors.Generic_Sorting;
+
+      Search : Ada.Directories.Search_Type;
+      Item   : Ada.Directories.Directory_Entry_Type;
+      Files  : String_Vectors.Vector;
+      Dir    : constant String := Trim_Trailing_Slash (Backup_Dir);
+   begin
+      if Keep_Count = 0 or else not Ada.Directories.Exists (Backup_Dir) then
+         return;
+      end if;
+
+      Ada.Directories.Start_Search
+        (Search    => Search,
+         Directory => Backup_Dir,
+         Pattern   => Prefix & "*" & Suffix,
+         Filter    => [Ada.Directories.Ordinary_File => True, others => False]);
+      while Ada.Directories.More_Entries (Search) loop
+         Ada.Directories.Get_Next_Entry (Search, Item);
+         declare
+            Name : constant String := Ada.Directories.Simple_Name (Item);
+         begin
+            if Matches_Backup_Name (Name, Prefix, Suffix) then
+               Files.Append (Name);
+            end if;
+         end;
+      end loop;
+      Ada.Directories.End_Search (Search);
+
+      String_Sorting.Sort (Files);
+
+      declare
+         Total : constant Natural := Natural (Files.Length);
+      begin
+         if Total > Keep_Count then
+            for I in 1 .. Total - Keep_Count loop
+               declare
+                  Full : constant String :=
+                    (if Dir = "/" then "/" & Files.Element (I)
+                     else Dir & "/" & Files.Element (I));
+               begin
+                  Ada.Directories.Delete_File (Full);
+               exception
+                  when E : others =>
+                     Ada.Text_IO.Put_Line
+                       (Ada.Text_IO.Standard_Error,
+                        "[backup] failed to delete old backup " & Full & ": "
+                        & Ada.Exceptions.Exception_Message (E));
+               end;
+            end loop;
+         end if;
+      end;
+   end Rotate_Backups;
+
+   -----------------------
+   -- Has_Recent_Backup --
+   -----------------------
+
+   function Has_Recent_Backup
+     (Backup_Dir      : String;
+      Max_Age_Seconds : Positive;
+      Prefix          : String := "kostal_monitor_backup_";
+      Suffix          : String := ".db") return Boolean
+   is
+      use type Ada.Calendar.Time;
+      Search : Ada.Directories.Search_Type;
+      Item   : Ada.Directories.Directory_Entry_Type;
+      Now_T  : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+      Max_D  : constant Duration := Duration (Max_Age_Seconds);
+      Found  : Boolean := False;
+   begin
+      if not Ada.Directories.Exists (Backup_Dir) then
+         return False;
+      end if;
+
+      Ada.Directories.Start_Search
+        (Search    => Search,
+         Directory => Backup_Dir,
+         Pattern   => Prefix & "*" & Suffix,
+         Filter    => [Ada.Directories.Ordinary_File => True, others => False]);
+      while Ada.Directories.More_Entries (Search) loop
+         Ada.Directories.Get_Next_Entry (Search, Item);
+         declare
+            Name : constant String := Ada.Directories.Simple_Name (Item);
+         begin
+            if Matches_Backup_Name (Name, Prefix, Suffix) then
+               if Now_T - Ada.Directories.Modification_Time (Item) < Max_D then
+                  Found := True;
+                  exit;
+               end if;
+            end if;
+         end;
+      end loop;
+      Ada.Directories.End_Search (Search);
+      return Found;
+   exception
+      when others =>
+         return False;
+   end Has_Recent_Backup;
 
 end Monitor.Database;
