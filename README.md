@@ -2,6 +2,9 @@
 
 High-resolution real-time monitoring for **Kostal solar inverters** (PLENTICORE plus, PIKO IQ/CI) and **Kostal Smart Energy Meters (KSEM G1/G2)** via SunSpec Modbus TCP, written in **Ada 2022**.
 
+> [!NOTE]
+> **Unofficial community project:** KostalMonitor is an independent open-source project and is **not** affiliated with, endorsed by, sponsored by, or officially connected to **KOSTAL Solar Electric GmbH** or **KOSTAL Industrie Elektrik GmbH**. All product and brand names (including KOSTAL, PLENTICORE, PIKO, KSEM, and SunSpec) are trademarks or registered trademarks of their respective owners and are used solely for descriptive compatibility purposes.
+
 ## Architecture
 
 - **Modbus/SunSpec Polling**: [`AdaModbus`](https://github.com/flottokarotto/AdaModbus) — persistent TCP connections with coalesced FC03 block reads, drift-free `delay until` pacing down to **100 ms**, and **oversampled ZOH-discretized PT1 anti-aliasing filtering** prior to database decimation.
@@ -572,6 +575,12 @@ Manual deployment files: [deploy/kostal-monitor.service](deploy/kostal-monitor.s
 `aws=25.2.0` transitively depends on `libgpr=25.0.0` (via `gnatcoll~25.0.0`), which does not compile under GNAT 15/16 due to `time_t` runtime changes. Therefore `alire.toml` declares a project-local `gnat = "^14.0"` constraint without altering your global default compiler.
 
 GNAT 16 support via `aws=27.0.0` is tracked in [alire-project/alire-index#2162](https://github.com/alire-project/alire-index/pull/2162). Once merged, `alire.toml` can switch to `aws = "^27.0.0"` and remove `gnat = "^14.0"` (the application itself uses portable standard `Ada.Calendar` / `Ada.Real_Time` with no C `time_t` binding).
+
+## Disclaimer
+
+This software is an unofficial, independent open-source project and is not affiliated with, endorsed by, sponsored by, or otherwise associated with KOSTAL Solar Electric GmbH, KOSTAL Industrie Elektrik GmbH, or the SunSpec Alliance. All referenced company, product, and service names are trademarks or registered trademarks of their respective owners and are used exclusively to identify compatible hardware and protocols.
+
+KostalMonitor only performs read-only Modbus TCP queries against locally configured devices. It is provided "as is", without warranty of any kind, and is used at your own risk (see [LICENSE](LICENSE)).
 
 ## License
 
