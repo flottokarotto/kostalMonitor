@@ -521,7 +521,7 @@ sudo /opt/kostalMonitor/deploy/install-rpi.sh --update
 
 Common options: `--http-port <port>`, `--install-dir <dir>`, `--data-dir <dir>`, `--skip-frontend`, `--update`, `--uninstall`.
 
-The installed unit uses **`Type=notify` with `WatchdogSec=60`**: KostalMonitor sends `READY=1`, periodic `WATCHDOG=1` pings (only while the DB writer heartbeat is healthy), and `STOPPING=1` over `$NOTIFY_SOCKET` with zero external `libsystemd` dependency, allowing `systemd` to restart the service automatically if it ever hangs.
+The installed unit uses **`Type=notify` with `WatchdogSec=60`**: KostalMonitor sends `READY=1`, periodic `WATCHDOG=1` pings (only while the DB writer heartbeat is healthy), and `STOPPING=1` over `$NOTIFY_SOCKET` with zero external `libsystemd` dependency, allowing `systemd` to restart the service automatically if it ever hangs. It also grants `AmbientCapabilities=CAP_NET_BIND_SERVICE` so privileged ports such as `--http-port 80` (`http_port = 80` in `/etc/kostal_monitor.conf`) work without root privileges, provided no other web server occupies port `80`.
 
 ```bash
 sudo systemctl status kostal-monitor

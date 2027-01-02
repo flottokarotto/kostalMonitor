@@ -179,6 +179,8 @@ TimeoutStopSec=15
 
 # Hardening
 NoNewPrivileges=true
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
@@ -478,13 +480,18 @@ fi
 
 LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
 LAN_IP="${LAN_IP:-<raspberry-pi-ip>}"
+if [[ "${HTTP_PORT}" == "80" ]]; then
+  WEB_URL="http://${LAN_IP}"
+else
+  WEB_URL="http://${LAN_IP}:${HTTP_PORT}"
+fi
 
 cat <<EOF
 
 ----------------------------------------------------------------
 KostalMonitor installation complete!
 
-  Web UI / WS:  http://${LAN_IP}:${HTTP_PORT}
+  Web UI / WS:  ${WEB_URL}
   Config file:  ${CONFIG_FILE}
   Database:     ${DATA_DIR}/kostal_monitor.db
   Logs:         journalctl -u kostal-monitor -f
