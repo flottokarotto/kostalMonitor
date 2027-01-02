@@ -329,6 +329,11 @@ begin
                 & Cfg.Max_Events'Image & ")");
       Put_Line ("Web root:  " & To_String (Cfg.Web_Root));
       Put_Line ("HTTP:      http://" & To_String (Cfg.HTTP_Host) & ":" & Cfg.HTTP_Port'Image);
+      if Length (Cfg.Auth_Password) > 0 then
+         Put_Line ("Auth:      enabled (password protected)");
+      else
+         Put_Line ("Auth:      disabled");
+      end if;
 
       if Cfg.Simulate then
          Put_Line ("Mode:      SIMULATION (SunSpec Modbus TCP on 127.0.0.1:11502 & 10502)");

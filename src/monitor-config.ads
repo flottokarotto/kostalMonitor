@@ -45,6 +45,7 @@ package Monitor.Config is
       HTTP_Host            : Unbounded_String := To_Unbounded_String ("0.0.0.0");
       HTTP_Port            : Positive := 8080;
       Web_Root             : Unbounded_String := To_Unbounded_String ("web/dist");
+      Auth_Password        : Unbounded_String;
 
       Simulate             : Boolean := False;
       Config_File          : Unbounded_String;

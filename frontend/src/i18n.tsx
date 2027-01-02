@@ -278,6 +278,15 @@ export interface Translations {
   pqNearLimit: string;
   pqVdeLimit: string;
   pqIecRef: string;
+  loginTitle: string;
+  loginSubtitle: string;
+  passwordLabel: string;
+  passwordPlaceholder: string;
+  loginButton: string;
+  loggingIn: string;
+  invalidPassword: string;
+  tooManyAttempts: string;
+  logout: string;
 }
 
 const DE: Translations = {
@@ -547,6 +556,15 @@ const DE: Translations = {
   pqNearLimit: 'Nahe Grenze',
   pqVdeLimit: 'Grenze VDE: 4,6 kW / 20 A',
   pqIecRef: 'IEC-Ref.',
+  loginTitle: 'KostalMonitor',
+  loginSubtitle: 'Bitte Passwort eingeben, um fortzufahren.',
+  passwordLabel: 'Passwort',
+  passwordPlaceholder: 'Passwort eingeben',
+  loginButton: 'Anmelden',
+  loggingIn: 'Prüfe...',
+  invalidPassword: 'Falsches Passwort.',
+  tooManyAttempts: 'Zu viele Fehlversuche – bitte kurz warten.',
+  logout: 'Abmelden',
 };
 
 const EN: Translations = {
@@ -816,6 +834,15 @@ const EN: Translations = {
   pqNearLimit: 'Near limit',
   pqVdeLimit: 'VDE limit: 4.6 kW / 20 A',
   pqIecRef: 'IEC ref.',
+  loginTitle: 'KostalMonitor',
+  loginSubtitle: 'Enter the password to continue.',
+  passwordLabel: 'Password',
+  passwordPlaceholder: 'Enter password',
+  loginButton: 'Sign in',
+  loggingIn: 'Signing in...',
+  invalidPassword: 'Invalid password.',
+  tooManyAttempts: 'Too many failed attempts — please wait a moment.',
+  logout: 'Sign out',
 };
 
 const STORAGE_KEY = 'kostal_monitor_lang';

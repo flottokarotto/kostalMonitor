@@ -5,10 +5,13 @@
 with Ada.Exceptions;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with AWS.Messages;
+with AWS.Net.WebSocket.Handshake_Error;
 with AWS.Net.WebSocket.Registry;
 with AWS.Net.WebSocket.Registry.Control;
 with Interfaces;
 
+with Monitor.Auth;
 with Monitor.JSON;
 with Monitor.State;
 with Monitor.Types;
@@ -35,6 +38,11 @@ package body Monitor.WS is
       Request : AWS.Status.Data) return AWS.Net.WebSocket.Object'Class
    is
    begin
+      if not Monitor.Auth.Is_Request_Authorized (Request) then
+         return AWS.Net.WebSocket.Handshake_Error.Create
+           (Status_Code   => AWS.Messages.S401,
+            Reason_Phrase => "Unauthorized");
+      end if;
       return Monitor_Socket'
         (AWS.Net.WebSocket.Object (AWS.Net.WebSocket.Create (Socket, Request))
          with null record);

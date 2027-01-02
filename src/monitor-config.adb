@@ -128,6 +128,8 @@ package body Monitor.Config is
          Cfg.HTTP_Port := Parse_Positive (V, K);
       elsif K = "web_root" or else K = "web-root" then
          Cfg.Web_Root := To_Unbounded_String (V);
+      elsif K = "auth_password" or else K = "auth-password" then
+         Cfg.Auth_Password := To_Unbounded_String (V);
       elsif K = "simulate" then
          Cfg.Simulate := Parse_Bool (V);
       else
@@ -212,6 +214,9 @@ package body Monitor.Config is
       end if;
       if Env.Exists ("KOSTAL_BACKUP_KEEP") then
          Cfg.Backup_Keep := Parse_Natural (Env.Value ("KOSTAL_BACKUP_KEEP"), "KOSTAL_BACKUP_KEEP");
+      end if;
+      if Env.Exists ("KOSTAL_AUTH_PASSWORD") then
+         Cfg.Auth_Password := To_Unbounded_String (Env.Value ("KOSTAL_AUTH_PASSWORD"));
       end if;
 
       --  First pass: find --config if provided
@@ -322,6 +327,9 @@ package body Monitor.Config is
             elsif Arg = "--web-root" then
                Advance_Arg (Arg);
                Cfg.Web_Root := To_Unbounded_String (CL.Argument (I));
+            elsif Arg = "--auth-password" then
+               Advance_Arg (Arg);
+               Cfg.Auth_Password := To_Unbounded_String (CL.Argument (I));
             else
                raise Config_Error with "Unknown argument: " & Arg;
             end if;
@@ -388,6 +396,7 @@ package body Monitor.Config is
       Put_Line ("  --http-host <ip>             HTTP bind address (default: 0.0.0.0)");
       Put_Line ("  --http-port <port>           HTTP server port (default: 8080)");
       Put_Line ("  --web-root <dir>             Static React bundle directory (default: web/dist)");
+      Put_Line ("  --auth-password <pass>       Optional login password (prefer config/env; empty = disabled)");
       Put_Line ("  --simulate                   Run built-in SunSpec Modbus simulator");
       Put_Line ("  -h, --help                   Show this help");
       Put_Line ("  -V, --version                Show version");

@@ -6,6 +6,7 @@ with Ada.Directories;
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Ada_JSON;
 with AWS.Config;
 with AWS.Config.Set;
 with AWS.Messages;
@@ -17,6 +18,7 @@ with AWS.Server;
 with AWS.Status;
 with Interfaces; use Interfaces;
 
+with Monitor.Auth;
 with Monitor.Database;
 with Monitor.Events;
 with Monitor.JSON;
@@ -145,7 +147,7 @@ package body Monitor.Web_Server is
    begin
       AWS.Response.Set.Add_Header (R, "Access-Control-Allow-Origin", "*");
       AWS.Response.Set.Add_Header (R, "Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-      AWS.Response.Set.Add_Header (R, "Access-Control-Allow-Headers", "Content-Type");
+      AWS.Response.Set.Add_Header (R, "Access-Control-Allow-Headers", "Content-Type, Authorization");
    end Add_CORS;
 
    function JSON_Response
@@ -232,6 +234,114 @@ package body Monitor.Web_Server is
          end;
       end if;
 
+      if URI = "/api/health" then
+         declare
+            Snap      : constant Monitor.Types.Live_Snapshot :=
+              Monitor.State.Live_State.Get_Snapshot;
+            DB_Health : constant Monitor.Types.DB_Health_Status :=
+              Monitor.State.Live_State.Get_DB_Health;
+            Now_M     : constant Integer_64 := Monitor.Time.Monotonic_Ms;
+            Healthy   : Boolean;
+            Body_JSON : Unbounded_String;
+         begin
+            Monitor.JSON.Build_Health_JSON
+              (Snap              => Snap,
+               DB_Health         => DB_Health,
+               Now_Mono_Ms       => Now_M,
+               Flush_Interval_Ms => Curr_Cfg.Flush_Interval_Ms,
+               Shutting_Down     => Monitor.State.Live_State.Is_Shutdown,
+               Healthy           => Healthy,
+               Body_JSON         => Body_JSON);
+            return JSON_Response
+              (Body_JSON,
+               (if Healthy then AWS.Messages.S200 else AWS.Messages.S503));
+         end;
+
+      elsif URI = "/api/auth/status" then
+         declare
+            Req : constant Boolean := Monitor.Auth.Is_Enabled;
+            OK  : constant Boolean := Monitor.Auth.Is_Request_Authorized (Request);
+            Obj : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+         begin
+            Ada_JSON.Set_Field (Obj, "auth_required", Req);
+            Ada_JSON.Set_Field (Obj, "authenticated", OK);
+            return JSON_Response (Ada_JSON.Write (Obj, Compact => True));
+         end;
+
+      elsif URI = "/api/auth/login" and then Method = "POST" then
+         if not Monitor.Auth.Is_Enabled then
+            return JSON_Response (To_Unbounded_String ("{""ok"":true}"));
+         end if;
+         declare
+            use type Ada_JSON.JSON_Value_Type;
+            use type Monitor.Auth.Login_Result;
+            Raw_Body : constant String := To_String (AWS.Status.Binary_Data (Request));
+            Parsed   : constant Ada_JSON.Read_Result := Ada_JSON.Read (Raw_Body);
+            Res      : Monitor.Auth.Login_Result;
+            Token    : Unbounded_String;
+         begin
+            if not Parsed.Success
+              or else Ada_JSON.Kind (Parsed.Value) /= Ada_JSON.JSON_Object_Type
+              or else not Ada_JSON.Has_Field (Parsed.Value, "password")
+              or else Ada_JSON.Kind (Ada_JSON.Get (Parsed.Value, "password"))
+                      /= Ada_JSON.JSON_String_Type
+            then
+               return Error_JSON ("Missing password field", AWS.Messages.S400);
+            end if;
+
+            Monitor.Auth.Try_Login
+              (Password    => String'(Ada_JSON.Get (Parsed.Value, "password")),
+               Now_Mono_Ms => Monitor.Time.Monotonic_Ms,
+               Result      => Res,
+               Token       => Token);
+
+            case Res is
+               when Monitor.Auth.Login_OK =>
+                  declare
+                     R      : AWS.Response.Data :=
+                       JSON_Response (To_Unbounded_String ("{""ok"":true}"));
+                     Cookie : constant String :=
+                       Monitor.Auth.Cookie_Name & "=" & To_String (Token)
+                       & "; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000"
+                       & (if Monitor.Auth.Is_HTTPS_Request (Request) then "; Secure" else "");
+                  begin
+                     AWS.Response.Set.Add_Header (R, "Set-Cookie", Cookie);
+                     return R;
+                  end;
+               when Monitor.Auth.Login_Rate_Limited =>
+                  return Error_JSON
+                    ("Too many failed attempts; please wait a few seconds",
+                     AWS.Messages.S429);
+               when Monitor.Auth.Login_Invalid =>
+                  return Error_JSON ("Invalid password", AWS.Messages.S401);
+            end case;
+         end;
+
+      elsif URI = "/api/auth/logout" and then Method = "POST" then
+         declare
+            Tok    : constant String := Monitor.Auth.Get_Session_Cookie (Request);
+            R      : AWS.Response.Data :=
+              JSON_Response (To_Unbounded_String ("{""ok"":true}"));
+            Cookie : constant String :=
+              Monitor.Auth.Cookie_Name & "=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"
+              & (if Monitor.Auth.Is_HTTPS_Request (Request) then "; Secure" else "");
+         begin
+            if Tok'Length > 0 then
+               Monitor.Auth.Revoke_Token (Tok);
+            end if;
+            AWS.Response.Set.Add_Header (R, "Set-Cookie", Cookie);
+            return R;
+         end;
+      end if;
+
+      --  Optional password gate for /metrics and all protected /api/* routes
+      if (URI = "/metrics"
+          or else (URI'Length >= 5 and then URI (URI'First .. URI'First + 4) = "/api/"))
+        and then not Monitor.Auth.Is_Request_Authorized (Request)
+      then
+         return Error_JSON ("Unauthorized", AWS.Messages.S401);
+      end if;
+
       if URI = "/metrics" then
          declare
             Snap  : constant Monitor.Types.Live_Snapshot :=
@@ -255,29 +365,6 @@ package body Monitor.Web_Server is
                Add_CORS (R);
                return R;
             end;
-         end;
-
-      elsif URI = "/api/health" then
-         declare
-            Snap      : constant Monitor.Types.Live_Snapshot :=
-              Monitor.State.Live_State.Get_Snapshot;
-            DB_Health : constant Monitor.Types.DB_Health_Status :=
-              Monitor.State.Live_State.Get_DB_Health;
-            Now_M     : constant Integer_64 := Monitor.Time.Monotonic_Ms;
-            Healthy   : Boolean;
-            Body_JSON : Unbounded_String;
-         begin
-            Monitor.JSON.Build_Health_JSON
-              (Snap              => Snap,
-               DB_Health         => DB_Health,
-               Now_Mono_Ms       => Now_M,
-               Flush_Interval_Ms => Curr_Cfg.Flush_Interval_Ms,
-               Shutting_Down     => Monitor.State.Live_State.Is_Shutdown,
-               Healthy           => Healthy,
-               Body_JSON         => Body_JSON);
-            return JSON_Response
-              (Body_JSON,
-               (if Healthy then AWS.Messages.S200 else AWS.Messages.S503));
          end;
 
       elsif URI = "/api/live" then
@@ -580,6 +667,7 @@ package body Monitor.Web_Server is
       Host    : constant String := To_String (Cfg.HTTP_Host);
    begin
       Curr_Cfg := Cfg;
+      Monitor.Auth.Configure (To_String (Cfg.Auth_Password));
       AWS.Config.Set.Server_Name (AWS_Cfg, "kostal_monitor");
       if Host'Length > 0 and then Host /= "0.0.0.0" then
          AWS.Config.Set.Server_Host (AWS_Cfg, Host);

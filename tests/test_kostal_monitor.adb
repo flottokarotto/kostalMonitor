@@ -16,6 +16,7 @@ with Interfaces.C.Strings;
 with Ada_JSON;
 with Ada_Modbus;
 with Ada_Sqlite_Thin;
+with Monitor.Auth;
 with Monitor.Database;
 with Monitor.Events;
 with Monitor.Filter;
@@ -1936,6 +1937,77 @@ procedure Test_Kostal_Monitor is
       Cleanup_DB;
    end Test_Long_Term_Rollups;
 
+   procedure Test_Auth is
+      use type Monitor.Auth.Login_Result;
+      Res   : Monitor.Auth.Login_Result;
+      Tok   : Unbounded_String;
+      Tok2  : Unbounded_String;
+      Now_M : constant Integer_64 := 1_000_000;
+   begin
+      Put_Line ("--- Optional Password Auth & Session Tests ---");
+      Monitor.Auth.Configure ("");
+      Assert (not Monitor.Auth.Is_Enabled, "Auth disabled when password is empty");
+      Assert (Monitor.Auth.Verify_Password ("anything"),
+              "Verify_Password allows all when auth is disabled");
+
+      Assert (Monitor.Auth.Constant_Time_Equals ("abc", "abc"),
+              "Constant_Time_Equals matches equal strings");
+      Assert (not Monitor.Auth.Constant_Time_Equals ("abc", "abd"),
+              "Constant_Time_Equals rejects different char");
+      Assert (not Monitor.Auth.Constant_Time_Equals ("abc", "abcd"),
+              "Constant_Time_Equals rejects different length");
+      Assert (Monitor.Auth.Constant_Time_Equals ("", ""),
+              "Constant_Time_Equals matches empty strings");
+
+      Monitor.Auth.Configure ("s3cr3t!");
+      Assert (Monitor.Auth.Is_Enabled, "Auth enabled when password is set");
+      Assert (Monitor.Auth.Verify_Password ("s3cr3t!"),
+              "Verify_Password accepts matching password");
+      Assert (not Monitor.Auth.Verify_Password ("wrong"),
+              "Verify_Password rejects wrong password");
+
+      Monitor.Auth.Try_Login ("s3cr3t!", Now_M, Res, Tok);
+      Assert (Res = Monitor.Auth.Login_OK
+              and then Length (Tok) = Monitor.Auth.Token_Length,
+              "Try_Login issues 64-char hex token on valid password");
+      Assert (Monitor.Auth.Validate_Token (To_String (Tok), Now_M + 1_000),
+              "Validate_Token accepts active token");
+      Assert (not Monitor.Auth.Validate_Token
+                (To_String (Tok), Now_M + Monitor.Auth.Session_TTL_Ms + 1),
+              "Validate_Token rejects expired token");
+
+      Monitor.Auth.Revoke_Token (To_String (Tok));
+      Assert (not Monitor.Auth.Validate_Token (To_String (Tok), Now_M + 1_000),
+              "Revoke_Token invalidates session token");
+
+      --  Brute-force lockout: 5 wrong attempts trigger rate limit
+      for I in 1 .. 4 loop
+         Monitor.Auth.Try_Login ("bad", Now_M + Integer_64 (I) * 100, Res, Tok2);
+         Assert (Res = Monitor.Auth.Login_Invalid,
+                 "Wrong attempt" & I'Image & " returns Login_Invalid");
+      end loop;
+      Monitor.Auth.Try_Login ("bad", Now_M + 500, Res, Tok2);
+      Assert (Res = Monitor.Auth.Login_Rate_Limited,
+              "5th consecutive wrong attempt triggers Login_Rate_Limited");
+      Monitor.Auth.Try_Login ("s3cr3t!", Now_M + 1_000, Res, Tok2);
+      Assert (Res = Monitor.Auth.Login_Rate_Limited,
+              "Valid password is rejected while lockout is active");
+      Monitor.Auth.Try_Login ("s3cr3t!", Now_M + 11_000, Res, Tok2);
+      Assert (Res = Monitor.Auth.Login_OK and then Length (Tok2) = Monitor.Auth.Token_Length,
+              "Valid password succeeds again after lockout expires");
+
+      Assert (Monitor.Auth.Extract_Cookie_Value ("kostal_session=abc123", "kostal_session")
+              = "abc123",
+              "Extract_Cookie_Value parses single cookie");
+      Assert (Monitor.Auth.Extract_Cookie_Value
+                ("foo=bar; kostal_session=tok42; theme=dark", "kostal_session") = "tok42",
+              "Extract_Cookie_Value parses cookie among multiple entries");
+      Assert (Monitor.Auth.Extract_Cookie_Value ("foo=bar; baz=qux", "kostal_session") = "",
+              "Extract_Cookie_Value returns empty string when cookie missing");
+
+      Monitor.Auth.Configure ("");
+   end Test_Auth;
+
    procedure Test_Online_Backup is
       Bdir : constant String := "/tmp/kostal_backup_unit_test";
       W    : Monitor.Database.Writer_Handle;
@@ -2211,6 +2283,7 @@ begin
    Test_Clock_Jump_And_Migration;
    Test_Long_Term_Rollups;
    Test_Online_Backup;
+   Test_Auth;
    Test_Health_JSON;
    Test_Systemd_Watchdog;
    Test_Event_Recorder;

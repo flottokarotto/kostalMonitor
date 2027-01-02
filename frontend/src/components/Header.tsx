@@ -1,4 +1,4 @@
-import { AlertTriangle, BatteryCharging, Compass, Cpu, Gauge, LayoutDashboard, RefreshCw, Sun, Zap } from 'lucide-react';
+import { AlertTriangle, BatteryCharging, Compass, Cpu, Gauge, LayoutDashboard, LogOut, RefreshCw, Sun, Zap } from 'lucide-react';
 import type { LiveSnapshot, WsConnectionState } from '../api';
 import { TIME_RANGES } from '../format';
 import { useI18n } from '../i18n';
@@ -15,6 +15,8 @@ interface HeaderProps {
   onRefreshNow: () => void;
   rangeMs: number;
   onRangeChange: (ms: number) => void;
+  authRequired?: boolean;
+  onLogout?: () => void;
 }
 
 export function Header({
@@ -27,6 +29,8 @@ export function Header({
   onRefreshNow,
   rangeMs,
   onRangeChange,
+  authRequired,
+  onLogout,
 }: HeaderProps) {
   const { lang, setLang, t } = useI18n();
   const inv = live?.stats.inverter;
@@ -131,6 +135,18 @@ export function Header({
               EN
             </button>
           </div>
+          {authRequired && onLogout && (
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '0.35rem 0.55rem' }}
+              onClick={onLogout}
+              title={t.logout}
+              aria-label={t.logout}
+            >
+              <LogOut size={14} />
+            </button>
+          )}
         </div>
       </header>
 

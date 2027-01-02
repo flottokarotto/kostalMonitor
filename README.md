@@ -100,7 +100,10 @@ The React dashboard connects to `ws://<host>:<port>/ws` for server-pushed update
 | Endpoint | Description |
 |---|---|
 | `GET /metrics` | Prometheus text exposition format (`0.0.4`) with live powers, voltages, currents, frequency, PF, energy counters, battery SOC, MPPT strings, poller health/RTT, active events, and cached SQLite stats |
-| `GET /api/health` | Liveness/readiness check returning HTTP `200` (`status: "ok"`) when the DB writer and all enabled pollers are healthy, or HTTP `503` (`"degraded"` / `"unhealthy"` / `"stopping"`) otherwise |
+| `GET /api/health` | Liveness/readiness check returning HTTP `200` (`status: "ok"`) when the DB writer and all enabled pollers are healthy, or HTTP `503` (`"degraded"` / `"unhealthy"` / `"stopping"`) otherwise (always public) |
+| `GET /api/auth/status` | Returns `{"auth_required": <bool>, "authenticated": <bool>}` (always public) |
+| `POST /api/auth/login` | Exchanges `{"password": "..."}` for an `HttpOnly` `kostal_session` cookie (rate-limited after 5 failed attempts) |
+| `POST /api/auth/logout` | Revokes the active session token and clears the `kostal_session` cookie |
 | `GET /api/live` | Latest telemetry snapshot (inverter, MPPT, battery, KSEM incl. per-phase `va`/`var`, derived balance, poller stats) |
 | `GET /api/history?from=<ms>&to=<ms>&buckets=<n>` | Time series (raw millisecond resolution for short windows, automatic SQL bucketing with min/max for longer windows) |
 | `GET /api/mppt/history?from=<ms>&to=<ms>&buckets=<n>` | Per-string MPPT time series (V, A, W) |
@@ -111,6 +114,15 @@ The React dashboard connects to `ws://<host>:<port>/ws` for server-pushed update
 | `GET /api/events/trace?id=<n>` | Event metadata plus captured raw pre-/during-/post-trigger waveform trace |
 | `GET /api/status` | Device metadata, poller statistics, config summary (incl. `max_samples`, `max_events`, DB intervals, PT1 `tau`, and `event_thresholds`), and SQLite row counts / file size |
 | `GET /api/export.csv?table=inverter\|ksem\|mppt\|events\|hourly\|daily&from=<ms>&to=<ms>` | CSV export for the selected time window |
+
+### Optional Password Protection
+
+Set `auth_password` in `kostal_monitor.conf` (or `KOSTAL_AUTH_PASSWORD` / `--auth-password`) to protect the dashboard, `/api/*`, `/metrics`, and `/ws` with a single shared password (empty = disabled):
+
+- **Browser UI & WebSocket**: Signs in via `POST /api/auth/login` and stores a 30-day `HttpOnly; SameSite=Lax` session cookie (`kostal_session`; `; Secure` is added automatically when `X-Forwarded-Proto: https` is set by a reverse proxy).
+- **Scrapers & Scripts** (Prometheus, Home Assistant, `evcc`, `curl`): Send `Authorization: Bearer <password>` or HTTP Basic auth (any username, password = `auth_password`).
+- **Always public**: `GET /api/health`, `/api/auth/*`, and static frontend assets so the login screen can load.
+- **Brute-force guard**: 5 consecutive failed logins trigger a 10-second lockout (HTTP `429`).
 
 ## Integrations (Prometheus, Grafana, Home Assistant, evcc)
 

@@ -50,6 +50,10 @@ event_temp_high = 70.0
 http_host = 0.0.0.0
 http_port = 8080
 web_root = web/dist
+# Optionaler Login-Schutz (leer = deaktiviert).
+# Schützt Dashboard, /api/*, /metrics und /ws (nur /api/health bleibt öffentlich).
+# Für Prometheus / Home Assistant / curl funktioniert Authorization: Bearer <passwort> oder Basic Auth.
+auth_password =
 
 # Für Tests ohne echte Hardware auf true setzen
 simulate = false

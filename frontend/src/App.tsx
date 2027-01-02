@@ -1,16 +1,23 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { api, setOnUnauthorized } from './api';
 import { BatteryTab } from './components/BatteryTab';
 import { EventsTab } from './components/EventsTab';
 import { Header, type TabId } from './components/Header';
 import { InverterTab } from './components/InverterTab';
 import { KsemTab } from './components/KsemTab';
+import { LoginView } from './components/LoginView';
 import { OverviewTab } from './components/OverviewTab';
 import { PhasorTab } from './components/PhasorTab';
 import { SystemTab } from './components/SystemTab';
 import { useMonitorData } from './hooks/useMonitorData';
 import { useI18n } from './i18n';
 
-export function App() {
+interface DashboardProps {
+  authRequired: boolean;
+  onLogout: () => void;
+}
+
+function Dashboard({ authRequired, onLogout }: DashboardProps) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [paused, setPaused] = useState<boolean>(false);
@@ -30,6 +37,8 @@ export function App() {
         onRefreshNow={data.refreshNow}
         rangeMs={rangeMs}
         onRangeChange={setRangeMs}
+        authRequired={authRequired}
+        onLogout={onLogout}
       />
 
       {data.error && (
@@ -96,6 +105,62 @@ export function App() {
       )}
     </div>
   );
+}
+
+export function App() {
+  const { t } = useI18n();
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authRequired, setAuthRequired] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+
+  const checkAuth = useCallback(async () => {
+    try {
+      const st = await api.authStatus();
+      setAuthRequired(st.auth_required);
+      setAuthenticated(st.authenticated || !st.auth_required);
+    } catch {
+      // Fall back to attempting dashboard if status endpoint is temporarily unreachable
+      setAuthRequired(false);
+      setAuthenticated(true);
+    } finally {
+      setAuthChecked(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    setOnUnauthorized(() => {
+      setAuthRequired(true);
+      setAuthenticated(false);
+    });
+    void checkAuth();
+    return () => {
+      setOnUnauthorized(null);
+    };
+  }, [checkAuth]);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await api.logout();
+    } finally {
+      setAuthenticated(false);
+    }
+  }, []);
+
+  if (!authChecked) {
+    return (
+      <div className="login-shell">
+        <div className="panel login-card" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+          {t.connectingBackend}...
+        </div>
+      </div>
+    );
+  }
+
+  if (authRequired && !authenticated) {
+    return <LoginView onSuccess={() => setAuthenticated(true)} />;
+  }
+
+  return <Dashboard authRequired={authRequired} onLogout={handleLogout} />;
 }
 
 export default App;

@@ -450,8 +450,27 @@ export type WsMessage =
     }
   | { type: 'event'; data: Omit<EventItem, 'id' | 'peak_ts_ms'> };
 
+export interface AuthStatusResponse {
+  auth_required: boolean;
+  authenticated: boolean;
+}
+
+export interface LoginResponse {
+  ok: boolean;
+  status: number;
+}
+
+let onUnauthorizedCb: (() => void) | null = null;
+
+export function setOnUnauthorized(cb: (() => void) | null): void {
+  onUnauthorizedCb = cb;
+}
+
 async function fetchJSON<T>(url: string): Promise<T> {
   const res = await fetch(url, { cache: 'no-store' });
+  if (res.status === 401 && onUnauthorizedCb) {
+    onUnauthorizedCb();
+  }
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} (${url})`);
   }
@@ -466,6 +485,9 @@ export interface DemoEventResponse {
 
 async function postJSON<T>(url: string): Promise<T> {
   const res = await fetch(url, { method: 'POST', cache: 'no-store' });
+  if (res.status === 401 && onUnauthorizedCb) {
+    onUnauthorizedCb();
+  }
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} (${url})`);
   }
@@ -473,6 +495,25 @@ async function postJSON<T>(url: string): Promise<T> {
 }
 
 export const api = {
+  authStatus: async (): Promise<AuthStatusResponse> => {
+    const res = await fetch('/api/auth/status', { cache: 'no-store' });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} (/api/auth/status)`);
+    }
+    return (await res.json()) as AuthStatusResponse;
+  },
+  login: async (password: string): Promise<LoginResponse> => {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    return { ok: res.ok, status: res.status };
+  },
+  logout: async (): Promise<void> => {
+    await fetch('/api/auth/logout', { method: 'POST', cache: 'no-store' });
+  },
   live: () => fetchJSON<LiveSnapshot>('/api/live'),
   history: (fromMs: number, toMs: number, buckets = 400) =>
     fetchJSON<HistoryResponse>(`/api/history?from=${Math.floor(fromMs)}&to=${Math.floor(toMs)}&buckets=${buckets}`),
