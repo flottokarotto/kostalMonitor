@@ -3256,8 +3256,11 @@ package body Monitor.Database is
             begin
                Ada.Directories.Delete_File (Tmp_Path);
             exception
-               when others =>
-                  null;
+               when E : others =>
+                  Ada.Text_IO.Put_Line
+                    (Ada.Text_IO.Standard_Error,
+                     "[backup] failed to remove temp file " & Tmp_Path & ": "
+                     & Ada.Exceptions.Exception_Message (E));
             end;
          end if;
          raise;
@@ -3301,7 +3304,7 @@ package body Monitor.Database is
          Hour       => Hour,
          Minute     => Minute,
          Second     => Second,
-         Sub_Second => Sub,
+         Sub_Second => Sub,  --  adalang-analyzer: ignore Dead_Store -- rationale: out parameter required by Ada.Calendar.Formatting.Split; backup timestamps use 1-second resolution
          Time_Zone  => 0);
       pragma Unreferenced (Sub);
       Stamp :=

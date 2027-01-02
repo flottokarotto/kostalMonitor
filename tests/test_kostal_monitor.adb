@@ -1948,9 +1948,6 @@ procedure Test_Kostal_Monitor is
          if Ada.Directories.Exists (Bdir) then
             Ada.Directories.Delete_Tree (Bdir);
          end if;
-      exception
-         when others =>
-            null;
       end Cleanup_Backup_Dir;
 
       procedure Touch_File (Path : String) is
