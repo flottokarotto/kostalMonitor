@@ -1,0 +1,1371 @@
+openapi: 3.1.0
+info:
+  title: KostalMonitor API
+  version: 0.1.0
+  description: >
+    Versioned HTTP/JSON and WebSocket message contract for KostalMonitor.
+    This specification is the single source of truth shared between the Ada
+    backend (validated via api/validate_contract.py) and the TypeScript frontend
+    (generated via openapi-typescript into frontend/src/api.generated.ts).
+  license:
+    name: MIT
+    identifier: MIT
+
+servers:
+  - url: /
+    description: Same-origin KostalMonitor instance
+
+security:
+  - SessionCookie: []
+  - BearerAuth: []
+  - BasicAuth: []
+
+paths:
+  /api/health:
+    get:
+      summary: Liveness and readiness check (always public)
+      security: []
+      responses:
+        "200":
+          description: Service, DB writer, and all enabled pollers are healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: Degraded, unhealthy, or shutting down
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /api/auth/status:
+    get:
+      summary: Return authentication state for the current request (always public)
+      security: []
+      responses:
+        "200":
+          description: Authentication state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthStatusResponse"
+
+  /api/auth/login:
+    post:
+      summary: Exchange shared password for an HttpOnly session cookie (always public)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Authenticated (sets kostal_session cookie when auth is enabled)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResponse"
+        "400":
+          description: Missing or invalid JSON password field
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Invalid password
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Temporarily rate-limited after 5 consecutive failed attempts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/auth/logout:
+    post:
+      summary: Revoke active session token and clear cookie (always public)
+      security: []
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResponse"
+
+  /metrics:
+    get:
+      summary: Prometheus text exposition metrics (0.0.4)
+      responses:
+        "200":
+          description: Prometheus metrics payload
+          content:
+            text/plain:
+              schema:
+                type: string
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/live:
+    get:
+      summary: Latest telemetry snapshot
+      responses:
+        "200":
+          description: Live snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiveSnapshot"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/history:
+    get:
+      summary: Power, battery, grid, and frequency time series
+      parameters:
+        - name: from
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: to
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: buckets
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 2000, default: 400 }
+      responses:
+        "200":
+          description: History time series
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistoryResponse"
+
+  /api/mppt/history:
+    get:
+      summary: Per-string MPPT time series
+      parameters:
+        - name: from
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: to
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: buckets
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1500, default: 300 }
+      responses:
+        "200":
+          description: MPPT history grouped by string id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MpptHistoryResponse"
+
+  /api/ksem/phases:
+    get:
+      summary: Three-phase KSEM history
+      parameters:
+        - name: from
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: to
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: buckets
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1500, default: 300 }
+      responses:
+        "200":
+          description: KSEM phase time series
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KsemPhasesResponse"
+
+  /api/grid/quality:
+    get:
+      summary: EN 50160 power-quality report, grid impedance, and phase asymmetry
+      parameters:
+        - name: from
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: to
+          in: query
+          schema: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Grid quality diagnostics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GridQualityResponse"
+
+  /api/energy/summary:
+    get:
+      summary: Long-term energy balance from permanent rollups
+      parameters:
+        - name: granularity
+          in: query
+          schema:
+            $ref: "#/components/schemas/EnergyGranularity"
+        - name: days
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 3660 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 3660 }
+      responses:
+        "200":
+          description: Energy summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnergySummaryResponse"
+
+  /api/events:
+    get:
+      summary: Recorded power-quality and system events
+      parameters:
+        - name: from
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: to
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 200 }
+        - name: severity
+          in: query
+          schema: { type: string }
+        - name: source
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Events summary and list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventsResponse"
+
+  /api/events/trace:
+    get:
+      summary: Raw pre-/during-/post-trigger waveform trace for a single event
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+      responses:
+        "200":
+          description: Event metadata and waveform points
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventTraceResponse"
+        "400":
+          description: Missing or invalid event id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/events/demo:
+    post:
+      summary: Trigger a demo waveform capture (only enabled in --simulate mode)
+      responses:
+        "200":
+          description: Demo event queued or recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DemoEventResponse"
+        "403":
+          description: Disabled outside --simulate mode
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/status:
+    get:
+      summary: Device metadata, poller stats, configuration summary, and SQLite statistics
+      responses:
+        "200":
+          description: System status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemStatusResponse"
+
+  /api/export.csv:
+    get:
+      summary: Export historical telemetry, events, or rollups as CSV
+      parameters:
+        - name: table
+          in: query
+          schema:
+            type: string
+            enum: [inverter, ksem, mppt, events, hourly, daily]
+            default: ksem
+        - name: from
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: to
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 250000, default: 100000 }
+      responses:
+        "200":
+          description: CSV attachment
+          content:
+            text/csv:
+              schema:
+                type: string
+        "400":
+          description: Invalid table parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: kostal_session
+    BearerAuth:
+      type: http
+      scheme: bearer
+    BasicAuth:
+      type: http
+      scheme: basic
+
+  schemas:
+    OkResponse:
+      type: object
+      additionalProperties: false
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error: { type: string }
+
+    AuthStatusResponse:
+      type: object
+      additionalProperties: false
+      required: [auth_required, authenticated]
+      properties:
+        auth_required: { type: boolean }
+        authenticated: { type: boolean }
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password: { type: string }
+
+    HealthPoller:
+      type: object
+      additionalProperties: false
+      required: [enabled, connected, ok, last_error]
+      properties:
+        enabled: { type: boolean }
+        connected: { type: boolean }
+        ok: { type: boolean }
+        last_error: { type: string }
+
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status, healthy, uptime_s, simulate, db_writer, pollers]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded, unhealthy, stopping]
+        healthy: { type: boolean }
+        uptime_s: { type: integer, format: int64 }
+        simulate: { type: boolean }
+        db_writer:
+          type: object
+          additionalProperties: false
+          required: [ok, started, last_flush_age_ms, consecutive_errors, last_error]
+          properties:
+            ok: { type: boolean }
+            started: { type: boolean }
+            last_flush_age_ms: { type: integer, format: int64 }
+            consecutive_errors: { type: integer }
+            last_error: { type: string }
+        pollers:
+          type: object
+          additionalProperties: false
+          required: [inverter, ksem]
+          properties:
+            inverter: { $ref: "#/components/schemas/HealthPoller" }
+            ksem: { $ref: "#/components/schemas/HealthPoller" }
+
+    MpptStringLive:
+      type: object
+      additionalProperties: false
+      required: [id, voltage_v, current_a, power_w, state]
+      properties:
+        id: { type: integer }
+        voltage_v: { type: number }
+        current_a: { type: number }
+        power_w: { type: number }
+        state: { type: integer }
+
+    PhaseReading:
+      type: object
+      additionalProperties: false
+      required: [power_w, voltage_v, current_a, va, var, pf]
+      properties:
+        power_w: { type: number }
+        voltage_v: { type: number }
+        current_a: { type: number }
+        va: { type: number }
+        var: { type: number }
+        pf: { type: number }
+
+    DeviceMeta:
+      type: object
+      additionalProperties: false
+      required:
+        - role
+        - host
+        - port
+        - unit_id
+        - manufacturer
+        - model
+        - serial
+        - firmware
+        - models
+        - discovered
+        - updated_ms
+      properties:
+        role: { type: string }
+        host: { type: string }
+        port: { type: integer }
+        unit_id: { type: integer }
+        manufacturer: { type: string }
+        model: { type: string }
+        serial: { type: string }
+        firmware: { type: string }
+        models: { type: string }
+        discovered: { type: boolean }
+        updated_ms: { type: integer, format: int64 }
+
+    PollerStats:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+        - connected
+        - total_polls
+        - error_count
+        - last_poll_ms
+        - last_rtt_ms
+        - effective_hz
+        - last_error
+      properties:
+        enabled: { type: boolean }
+        connected: { type: boolean }
+        total_polls: { type: integer, format: int64 }
+        error_count: { type: integer, format: int64 }
+        last_poll_ms: { type: integer, format: int64 }
+        last_rtt_ms: { type: number }
+        effective_hz: { type: number }
+        last_error: { type: string }
+
+    LiveSnapshot:
+      type: object
+      additionalProperties: false
+      required:
+        - now_ms
+        - start_time_ms
+        - simulate
+        - active_events
+        - derived
+        - inverter
+        - ksem
+        - meta
+        - stats
+      properties:
+        now_ms: { type: integer, format: int64 }
+        start_time_ms: { type: integer, format: int64 }
+        simulate: { type: boolean }
+        active_events: { type: integer }
+        derived:
+          type: object
+          additionalProperties: false
+          required:
+            - pv_power_w
+            - battery_power_w
+            - grid_power_w
+            - home_consumption_w
+            - balance_valid
+            - autarky_pct
+            - self_consumption_pct
+            - efficiency_pct
+          properties:
+            pv_power_w: { type: number }
+            battery_power_w: { type: number }
+            grid_power_w: { type: number }
+            home_consumption_w: { type: number }
+            balance_valid: { type: boolean }
+            autarky_pct: { type: [number, "null"] }
+            self_consumption_pct: { type: [number, "null"] }
+            efficiency_pct: { type: number }
+        inverter:
+          type: object
+          additionalProperties: false
+          required:
+            - valid
+            - ts_ms
+            - ac_power_w
+            - ac_voltage_l1_v
+            - ac_voltage_l2_v
+            - ac_voltage_l3_v
+            - ac_current_a
+            - ac_current_l1_a
+            - ac_current_l2_a
+            - ac_current_l3_a
+            - ac_freq_hz
+            - ac_va
+            - ac_var
+            - ac_pf
+            - ac_energy_wh
+            - dc_power_w
+            - dc_voltage_v
+            - dc_current_a
+            - cabinet_temp_c
+            - heatsink_temp_c
+            - op_state
+            - rtt_ms
+            - has_storage
+            - battery
+            - mppt
+          properties:
+            valid: { type: boolean }
+            ts_ms: { type: integer, format: int64 }
+            ac_power_w: { type: number }
+            ac_voltage_l1_v: { type: [number, "null"] }
+            ac_voltage_l2_v: { type: [number, "null"] }
+            ac_voltage_l3_v: { type: [number, "null"] }
+            ac_current_a: { type: number }
+            ac_current_l1_a: { type: number }
+            ac_current_l2_a: { type: number }
+            ac_current_l3_a: { type: number }
+            ac_freq_hz: { type: [number, "null"] }
+            ac_va: { type: number }
+            ac_var: { type: number }
+            ac_pf: { type: number }
+            ac_energy_wh: { type: number }
+            dc_power_w: { type: number }
+            dc_voltage_v: { type: number }
+            dc_current_a: { type: number }
+            cabinet_temp_c: { type: number }
+            heatsink_temp_c: { type: number }
+            op_state: { type: integer }
+            rtt_ms: { type: number }
+            has_storage: { type: boolean }
+            battery:
+              type: object
+              additionalProperties: false
+              required:
+                - soc_pct
+                - power_w
+                - voltage_v
+                - current_a
+                - soh_pct
+                - cycles
+                - cell_v_min
+                - cell_v_max
+                - cell_v_avg
+                - status
+                - alarm
+              properties:
+                soc_pct: { type: number }
+                power_w: { type: number }
+                voltage_v: { type: number }
+                current_a: { type: number }
+                soh_pct: { type: number }
+                cycles: { type: integer }
+                cell_v_min: { type: number }
+                cell_v_max: { type: number }
+                cell_v_avg: { type: number }
+                status: { type: integer }
+                alarm: { type: boolean }
+            mppt:
+              type: array
+              items: { $ref: "#/components/schemas/MpptStringLive" }
+        ksem:
+          type: object
+          additionalProperties: false
+          required:
+            - valid
+            - ts_ms
+            - total_power_w
+            - voltage_ln_v
+            - voltage_ll_v
+            - total_current_a
+            - freq_hz
+            - total_va
+            - total_var
+            - total_pf
+            - total_exp_wh
+            - total_imp_wh
+            - rtt_ms
+            - l1
+            - l2
+            - l3
+          properties:
+            valid: { type: boolean }
+            ts_ms: { type: integer, format: int64 }
+            total_power_w: { type: number }
+            voltage_ln_v: { type: number }
+            voltage_ll_v: { type: number }
+            total_current_a: { type: number }
+            freq_hz: { type: number }
+            total_va: { type: number }
+            total_var: { type: number }
+            total_pf: { type: number }
+            total_exp_wh: { type: number }
+            total_imp_wh: { type: number }
+            rtt_ms: { type: number }
+            l1: { $ref: "#/components/schemas/PhaseReading" }
+            l2: { $ref: "#/components/schemas/PhaseReading" }
+            l3: { $ref: "#/components/schemas/PhaseReading" }
+        meta:
+          type: object
+          additionalProperties: false
+          required: [inverter, ksem]
+          properties:
+            inverter: { $ref: "#/components/schemas/DeviceMeta" }
+            ksem: { $ref: "#/components/schemas/DeviceMeta" }
+        stats:
+          type: object
+          additionalProperties: false
+          required: [inverter, ksem, dropped_inverter, dropped_ksem]
+          properties:
+            inverter: { $ref: "#/components/schemas/PollerStats" }
+            ksem: { $ref: "#/components/schemas/PollerStats" }
+            dropped_inverter: { type: integer, format: int64 }
+            dropped_ksem: { type: integer, format: int64 }
+
+    HistoryPoint:
+      type: object
+      additionalProperties: false
+      required:
+        - ts_ms
+        - pv_w
+        - ac_w
+        - pv_min_w
+        - pv_max_w
+        - bat_w
+        - bat_soc
+        - temp_c
+        - grid_w
+        - grid_min_w
+        - grid_max_w
+        - home_w
+        - freq_hz
+      properties:
+        ts_ms: { type: integer, format: int64 }
+        pv_w: { type: [number, "null"] }
+        ac_w: { type: [number, "null"] }
+        pv_min_w: { type: [number, "null"] }
+        pv_max_w: { type: [number, "null"] }
+        bat_w: { type: [number, "null"] }
+        bat_soc: { type: [number, "null"] }
+        temp_c: { type: [number, "null"] }
+        grid_w: { type: [number, "null"] }
+        grid_min_w: { type: [number, "null"] }
+        grid_max_w: { type: [number, "null"] }
+        home_w: { type: [number, "null"] }
+        freq_hz: { type: [number, "null"] }
+
+    HistoryResponse:
+      type: object
+      additionalProperties: false
+      required: [from_ms, to_ms, bucket_ms, points]
+      properties:
+        from_ms: { type: integer, format: int64 }
+        to_ms: { type: integer, format: int64 }
+        bucket_ms: { type: integer, format: int64 }
+        points:
+          type: array
+          items: { $ref: "#/components/schemas/HistoryPoint" }
+
+    MpptHistoryPoint:
+      type: object
+      additionalProperties: false
+      required: [ts_ms, voltage_v, current_a, power_w]
+      properties:
+        ts_ms: { type: integer, format: int64 }
+        voltage_v: { type: [number, "null"] }
+        current_a: { type: [number, "null"] }
+        power_w: { type: [number, "null"] }
+
+    MpptHistoryResponse:
+      type: object
+      additionalProperties: false
+      required: [from_ms, to_ms, bucket_ms, strings]
+      properties:
+        from_ms: { type: integer, format: int64 }
+        to_ms: { type: integer, format: int64 }
+        bucket_ms: { type: integer, format: int64 }
+        strings:
+          type: object
+          additionalProperties:
+            type: array
+            items: { $ref: "#/components/schemas/MpptHistoryPoint" }
+
+    KsemPhasePoint:
+      type: object
+      additionalProperties: false
+      required:
+        - ts_ms
+        - total_w
+        - l1_w
+        - l2_w
+        - l3_w
+        - l1_v
+        - l2_v
+        - l3_v
+        - l1_a
+        - l2_a
+        - l3_a
+        - freq_hz
+        - va
+        - var
+        - pf
+      properties:
+        ts_ms: { type: integer, format: int64 }
+        total_w: { type: [number, "null"] }
+        l1_w: { type: [number, "null"] }
+        l2_w: { type: [number, "null"] }
+        l3_w: { type: [number, "null"] }
+        l1_v: { type: [number, "null"] }
+        l2_v: { type: [number, "null"] }
+        l3_v: { type: [number, "null"] }
+        l1_a: { type: [number, "null"] }
+        l2_a: { type: [number, "null"] }
+        l3_a: { type: [number, "null"] }
+        freq_hz: { type: [number, "null"] }
+        va: { type: [number, "null"] }
+        var: { type: [number, "null"] }
+        pf: { type: [number, "null"] }
+
+    KsemPhasesResponse:
+      type: object
+      additionalProperties: false
+      required: [from_ms, to_ms, bucket_ms, points]
+      properties:
+        from_ms: { type: integer, format: int64 }
+        to_ms: { type: integer, format: int64 }
+        bucket_ms: { type: integer, format: int64 }
+        points:
+          type: array
+          items: { $ref: "#/components/schemas/KsemPhasePoint" }
+
+    EnergyGranularity:
+      type: string
+      enum: [hour, day, month, year]
+
+    EnergyDay:
+      type: object
+      additionalProperties: false
+      required:
+        - date
+        - yield_kwh
+        - import_kwh
+        - export_kwh
+        - consumption_kwh
+        - autarky_pct
+        - self_consumption_pct
+        - peak_pv_w
+        - peak_load_w
+        - voltage_min_v
+        - voltage_max_v
+        - freq_min_hz
+        - freq_max_hz
+      properties:
+        date: { type: string }
+        yield_kwh: { type: number }
+        import_kwh: { type: number }
+        export_kwh: { type: number }
+        consumption_kwh: { type: number }
+        autarky_pct: { type: [number, "null"] }
+        self_consumption_pct: { type: [number, "null"] }
+        peak_pv_w: { type: [number, "null"] }
+        peak_load_w: { type: [number, "null"] }
+        voltage_min_v: { type: [number, "null"] }
+        voltage_max_v: { type: [number, "null"] }
+        freq_min_hz: { type: [number, "null"] }
+        freq_max_hz: { type: [number, "null"] }
+
+    EnergyPeriodTotals:
+      type: object
+      additionalProperties: false
+      required:
+        - yield_kwh
+        - import_kwh
+        - export_kwh
+        - consumption_kwh
+        - autarky_pct
+        - self_consumption_pct
+        - peak_pv_w
+        - peak_load_w
+        - voltage_min_v
+        - voltage_max_v
+        - freq_min_hz
+        - freq_max_hz
+      properties:
+        yield_kwh: { type: number }
+        import_kwh: { type: number }
+        export_kwh: { type: number }
+        consumption_kwh: { type: number }
+        autarky_pct: { type: [number, "null"] }
+        self_consumption_pct: { type: [number, "null"] }
+        peak_pv_w: { type: [number, "null"] }
+        peak_load_w: { type: [number, "null"] }
+        voltage_min_v: { type: [number, "null"] }
+        voltage_max_v: { type: [number, "null"] }
+        freq_min_hz: { type: [number, "null"] }
+        freq_max_hz: { type: [number, "null"] }
+
+    EnergySummaryResponse:
+      type: object
+      additionalProperties: false
+      required: [granularity, today, totals, period_totals, days]
+      properties:
+        granularity: { $ref: "#/components/schemas/EnergyGranularity" }
+        today: { type: string }
+        totals:
+          type: object
+          additionalProperties: false
+          required: [yield_kwh, import_kwh, export_kwh]
+          properties:
+            yield_kwh: { type: number }
+            import_kwh: { type: number }
+            export_kwh: { type: number }
+        period_totals: { $ref: "#/components/schemas/EnergyPeriodTotals" }
+        days:
+          type: array
+          items: { $ref: "#/components/schemas/EnergyDay" }
+
+    EventThresholds:
+      type: object
+      additionalProperties: false
+      required:
+        - voltage_high_v
+        - voltage_low_v
+        - voltage_unbalance_pct
+        - freq_high_hz
+        - freq_low_hz
+        - temp_high_c
+      properties:
+        voltage_high_v: { type: number }
+        voltage_low_v: { type: number }
+        voltage_unbalance_pct: { type: number }
+        freq_high_hz: { type: number }
+        freq_low_hz: { type: number }
+        temp_high_c: { type: number }
+
+    EventItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - event_uid
+        - start_ts_ms
+        - end_ts_ms
+        - duration_ms
+        - source
+        - event_type
+        - channel
+        - severity
+        - threshold
+        - trigger_value
+        - peak_value
+        - peak_ts_ms
+        - unit
+        - active
+        - has_trace
+      properties:
+        id: { type: integer, format: int64 }
+        event_uid: { type: string }
+        start_ts_ms: { type: integer, format: int64 }
+        end_ts_ms: { type: [integer, "null"], format: int64 }
+        duration_ms: { type: integer, format: int64 }
+        source: { type: string }
+        event_type: { type: string }
+        channel: { type: string }
+        severity: { type: string }
+        threshold: { type: [number, "null"] }
+        trigger_value: { type: [number, "null"] }
+        peak_value: { type: [number, "null"] }
+        peak_ts_ms: { type: [integer, "null"], format: int64 }
+        unit: { type: string }
+        active: { type: boolean }
+        has_trace: { type: boolean }
+
+    EventsResponse:
+      type: object
+      additionalProperties: false
+      required: [from_ms, to_ms, summary, events]
+      properties:
+        from_ms: { type: integer, format: int64 }
+        to_ms: { type: integer, format: int64 }
+        summary:
+          type: object
+          additionalProperties: false
+          required: [total, active, warning, critical]
+          properties:
+            total: { type: integer, format: int64 }
+            active: { type: integer, format: int64 }
+            warning: { type: integer, format: int64 }
+            critical: { type: integer, format: int64 }
+        events:
+          type: array
+          items: { $ref: "#/components/schemas/EventItem" }
+
+    EventTracePoint:
+      type: object
+      additionalProperties: false
+      required: [ts_ms, value]
+      properties:
+        ts_ms: { type: integer, format: int64 }
+        value: { type: number }
+
+    EventTraceResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - event_uid
+        - start_ts_ms
+        - end_ts_ms
+        - duration_ms
+        - source
+        - event_type
+        - channel
+        - severity
+        - threshold
+        - trigger_value
+        - peak_value
+        - peak_ts_ms
+        - unit
+        - active
+        - trace
+      properties:
+        id: { type: integer, format: int64 }
+        event_uid: { type: string }
+        start_ts_ms: { type: integer, format: int64 }
+        end_ts_ms: { type: [integer, "null"], format: int64 }
+        duration_ms: { type: integer, format: int64 }
+        source: { type: string }
+        event_type: { type: string }
+        channel: { type: string }
+        severity: { type: string }
+        threshold: { type: [number, "null"] }
+        trigger_value: { type: [number, "null"] }
+        peak_value: { type: [number, "null"] }
+        peak_ts_ms: { type: [integer, "null"], format: int64 }
+        unit: { type: string }
+        active: { type: boolean }
+        trace:
+          type: array
+          items: { $ref: "#/components/schemas/EventTracePoint" }
+
+    DemoEventResponse:
+      type: object
+      additionalProperties: false
+      required: [status, mode, duration_ms]
+      properties:
+        status: { type: string }
+        mode: { type: string }
+        duration_ms: { type: integer }
+
+    En50160PhaseVoltage:
+      type: object
+      additionalProperties: false
+      required: [min_v, p05_v, avg_v, p95_v, max_v, in_band_pct, compliant]
+      properties:
+        min_v: { type: number }
+        p05_v: { type: number }
+        avg_v: { type: number }
+        p95_v: { type: number }
+        max_v: { type: number }
+        in_band_pct: { type: number }
+        compliant: { type: boolean }
+
+    ImpedancePhaseStats:
+      type: object
+      additionalProperties: false
+      required: [r_l_mohm, r_ln_mohm, steps_3p, steps_1p]
+      properties:
+        r_l_mohm: { type: [number, "null"] }
+        r_ln_mohm: { type: [number, "null"] }
+        steps_3p: { type: integer }
+        steps_1p: { type: integer }
+
+    ImpedanceStep:
+      type: object
+      additionalProperties: false
+      required: [ts_ms, kind, channel, delta_i_a, delta_v_v, r_mohm]
+      properties:
+        ts_ms: { type: integer, format: int64 }
+        kind: { type: string }
+        channel: { type: string }
+        delta_i_a: { type: number }
+        delta_v_v: { type: number }
+        r_mohm: { type: number }
+
+    GridQualityTimelinePoint:
+      type: object
+      additionalProperties: false
+      required:
+        - ts_ms
+        - l1_v
+        - l2_v
+        - l3_v
+        - unbalance_pct
+        - l1_w
+        - l2_w
+        - l3_w
+        - l1_share_pct
+        - l2_share_pct
+        - l3_share_pct
+      properties:
+        ts_ms: { type: integer, format: int64 }
+        l1_v: { type: number }
+        l2_v: { type: number }
+        l3_v: { type: number }
+        unbalance_pct: { type: number }
+        l1_w: { type: number }
+        l2_w: { type: number }
+        l3_w: { type: number }
+        l1_share_pct: { type: number }
+        l2_share_pct: { type: number }
+        l3_share_pct: { type: number }
+
+    GridQualityResponse:
+      type: object
+      additionalProperties: false
+      required: [from_ms, to_ms, sample_count, en50160, impedance, phase_asymmetry, timeline]
+      properties:
+        from_ms: { type: integer, format: int64 }
+        to_ms: { type: integer, format: int64 }
+        sample_count: { type: integer, format: int64 }
+        en50160:
+          type: object
+          additionalProperties: false
+          required:
+            - compliant
+            - buckets_10m_count
+            - buckets_10s_count
+            - voltages
+            - unbalance
+            - frequency
+          properties:
+            compliant: { type: boolean }
+            buckets_10m_count: { type: integer, format: int64 }
+            buckets_10s_count: { type: integer, format: int64 }
+            voltages:
+              type: object
+              additionalProperties: false
+              required: [l1, l2, l3]
+              properties:
+                l1: { $ref: "#/components/schemas/En50160PhaseVoltage" }
+                l2: { $ref: "#/components/schemas/En50160PhaseVoltage" }
+                l3: { $ref: "#/components/schemas/En50160PhaseVoltage" }
+            unbalance:
+              type: object
+              additionalProperties: false
+              required: [avg_pct, p95_pct, max_pct, in_band_pct, compliant]
+              properties:
+                avg_pct: { type: number }
+                p95_pct: { type: number }
+                max_pct: { type: number }
+                in_band_pct: { type: number }
+                compliant: { type: boolean }
+            frequency:
+              type: object
+              additionalProperties: false
+              required:
+                - min_hz
+                - p005_hz
+                - avg_hz
+                - p995_hz
+                - max_hz
+                - in_band_pct
+                - in_tight_pct
+                - compliant
+              properties:
+                min_hz: { type: number }
+                p005_hz: { type: number }
+                avg_hz: { type: number }
+                p995_hz: { type: number }
+                max_hz: { type: number }
+                in_band_pct: { type: number }
+                in_tight_pct: { type: number }
+                compliant: { type: boolean }
+        impedance:
+          type: object
+          additionalProperties: false
+          required: [r_l_mohm, r_ln_mohm, r_n_mohm, steps_3p, steps_1p, phases, recent_steps]
+          properties:
+            r_l_mohm: { type: [number, "null"] }
+            r_ln_mohm: { type: [number, "null"] }
+            r_n_mohm: { type: [number, "null"] }
+            steps_3p: { type: integer }
+            steps_1p: { type: integer }
+            phases:
+              type: object
+              additionalProperties: false
+              required: [l1, l2, l3]
+              properties:
+                l1: { $ref: "#/components/schemas/ImpedancePhaseStats" }
+                l2: { $ref: "#/components/schemas/ImpedancePhaseStats" }
+                l3: { $ref: "#/components/schemas/ImpedancePhaseStats" }
+            recent_steps:
+              type: array
+              items: { $ref: "#/components/schemas/ImpedanceStep" }
+        phase_asymmetry:
+          type: object
+          additionalProperties: false
+          required:
+            - l1_avg_w
+            - l2_avg_w
+            - l3_avg_w
+            - l1_max_w
+            - l2_max_w
+            - l3_max_w
+            - l1_avg_a
+            - l2_avg_a
+            - l3_avg_a
+            - l1_max_a
+            - l2_max_a
+            - l3_max_a
+            - l1_share_pct
+            - l2_share_pct
+            - l3_share_pct
+            - max_spread_w
+            - max_spread_a
+          properties:
+            l1_avg_w: { type: number }
+            l2_avg_w: { type: number }
+            l3_avg_w: { type: number }
+            l1_max_w: { type: number }
+            l2_max_w: { type: number }
+            l3_max_w: { type: number }
+            l1_avg_a: { type: number }
+            l2_avg_a: { type: number }
+            l3_avg_a: { type: number }
+            l1_max_a: { type: number }
+            l2_max_a: { type: number }
+            l3_max_a: { type: number }
+            l1_share_pct: { type: number }
+            l2_share_pct: { type: number }
+            l3_share_pct: { type: number }
+            max_spread_w: { type: number }
+            max_spread_a: { type: number }
+        timeline:
+          type: array
+          items: { $ref: "#/components/schemas/GridQualityTimelinePoint" }
+
+    SystemStatusResponse:
+      type: object
+      additionalProperties: false
+      required: [now_ms, start_time_ms, simulate, config, devices, pollers, database]
+      properties:
+        now_ms: { type: integer, format: int64 }
+        start_time_ms: { type: integer, format: int64 }
+        simulate: { type: boolean }
+        config:
+          type: object
+          additionalProperties: false
+          required:
+            - inverter_interval_ms
+            - inverter_db_interval_ms
+            - inverter_filter_tau_ms
+            - ksem_interval_ms
+            - ksem_db_interval_ms
+            - ksem_filter_tau_ms
+            - db_path
+            - retention_days
+            - max_samples
+            - max_events
+            - event_thresholds
+          properties:
+            inverter_interval_ms: { type: integer }
+            inverter_db_interval_ms: { type: integer }
+            inverter_filter_tau_ms: { type: integer }
+            ksem_interval_ms: { type: integer }
+            ksem_db_interval_ms: { type: integer }
+            ksem_filter_tau_ms: { type: integer }
+            db_path: { type: string }
+            retention_days: { type: integer }
+            max_samples: { type: integer }
+            max_events: { type: integer }
+            event_thresholds: { $ref: "#/components/schemas/EventThresholds" }
+        devices:
+          type: object
+          additionalProperties: false
+          required: [inverter, ksem]
+          properties:
+            inverter: { $ref: "#/components/schemas/DeviceMeta" }
+            ksem: { $ref: "#/components/schemas/DeviceMeta" }
+        pollers:
+          type: object
+          additionalProperties: false
+          required: [inverter, ksem, dropped_inverter, dropped_ksem]
+          properties:
+            inverter: { $ref: "#/components/schemas/PollerStats" }
+            ksem: { $ref: "#/components/schemas/PollerStats" }
+            dropped_inverter: { type: integer, format: int64 }
+            dropped_ksem: { type: integer, format: int64 }
+        database:
+          type: object
+          additionalProperties: false
+          required:
+            - inverter_rows
+            - ksem_rows
+            - mppt_rows
+            - event_rows
+            - hourly_rows
+            - daily_rows
+            - earliest_ms
+            - latest_ms
+            - file_bytes
+            - wal_bytes
+          properties:
+            inverter_rows: { type: integer, format: int64 }
+            ksem_rows: { type: integer, format: int64 }
+            mppt_rows: { type: integer, format: int64 }
+            event_rows: { type: integer, format: int64 }
+            hourly_rows: { type: integer, format: int64 }
+            daily_rows: { type: integer, format: int64 }
+            earliest_ms: { type: integer, format: int64 }
+            latest_ms: { type: integer, format: int64 }
+            file_bytes: { type: integer, format: int64 }
+            wal_bytes: { type: integer, format: int64 }
+
+    WsMpptString:
+      type: object
+      additionalProperties: false
+      required: [id, voltage_v, current_a, power_w]
+      properties:
+        id: { type: integer }
+        voltage_v: { type: [number, "null"] }
+        current_a: { type: [number, "null"] }
+        power_w: { type: [number, "null"] }
+
+    WsMpptPush:
+      type: object
+      additionalProperties: false
+      required: [ts_ms, strings]
+      properties:
+        ts_ms: { type: integer, format: int64 }
+        strings:
+          type: array
+          items: { $ref: "#/components/schemas/WsMpptString" }
+
+    WsEventData:
+      type: object
+      additionalProperties: false
+      required:
+        - event_uid
+        - start_ts_ms
+        - end_ts_ms
+        - duration_ms
+        - source
+        - event_type
+        - channel
+        - severity
+        - threshold
+        - trigger_value
+        - peak_value
+        - unit
+        - active
+        - has_trace
+      properties:
+        event_uid: { type: string }
+        start_ts_ms: { type: integer, format: int64 }
+        end_ts_ms: { type: [integer, "null"], format: int64 }
+        duration_ms: { type: integer, format: int64 }
+        source: { type: string }
+        event_type: { type: string }
+        channel: { type: string }
+        severity: { type: string }
+        threshold: { type: [number, "null"] }
+        trigger_value: { type: [number, "null"] }
+        peak_value: { type: [number, "null"] }
+        unit: { type: string }
+        active: { type: boolean }
+        has_trace: { type: boolean }
+
+    WsLiveMessage:
+      type: object
+      additionalProperties: false
+      required: [type, data]
+      properties:
+        type: { const: live }
+        data: { $ref: "#/components/schemas/LiveSnapshot" }
+
+    WsSampleMessage:
+      type: object
+      additionalProperties: false
+      required: [type, ts_ms, history_point, ksem_phase, mppt]
+      properties:
+        type: { const: sample }
+        ts_ms: { type: integer, format: int64 }
+        history_point: { $ref: "#/components/schemas/HistoryPoint" }
+        ksem_phase:
+          oneOf:
+            - $ref: "#/components/schemas/KsemPhasePoint"
+            - type: "null"
+        mppt:
+          oneOf:
+            - $ref: "#/components/schemas/WsMpptPush"
+            - type: "null"
+
+    WsEventMessage:
+      type: object
+      additionalProperties: false
+      required: [type, data]
+      properties:
+        type: { const: event }
+        data: { $ref: "#/components/schemas/WsEventData" }
+
+    WsMessage:
+      oneOf:
+        - $ref: "#/components/schemas/WsLiveMessage"
+        - $ref: "#/components/schemas/WsSampleMessage"
+        - $ref: "#/components/schemas/WsEventMessage"

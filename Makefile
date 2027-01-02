@@ -12,7 +12,7 @@ FRONTEND_SRCS := $(shell find $(FRONTEND_DIR)/src $(FRONTEND_DIR)/public -type f
                  $(FRONTEND_DIR)/vite.config.ts
 
 .DEFAULT_GOAL := all
-.PHONY: all release dev backend backend-dev frontend frontend-force test run-sim clean help
+.PHONY: all release dev backend backend-dev frontend frontend-force gen-api check-contract test run-sim clean help
 
 all: frontend backend ## Build frontend (incremental) and Ada backend (release)
 
@@ -42,9 +42,22 @@ frontend-force: ## Force rebuild of React frontend
 	fi
 	cd "$(FRONTEND_DIR)" && npm run build
 
-test: ## Build and run Ada unit & simulator integration tests
+gen-api: ## Regenerate frontend/src/api.generated.ts from api/openapi.yaml
+	cd "$(FRONTEND_DIR)" && npm run gen:api
+
+check-contract: ## Verify both Ada backend JSON and frontend TS types against api/openapi.yaml
+	$(ALR) exec -- gprbuild -j0 -p -P tests/kostal_monitor_tests.gpr
+	./tests/bin/test_kostal_monitor --dump-contract /tmp/kostal_contract_samples.json
+	python3 api/validate_contract.py api/openapi.yaml /tmp/kostal_contract_samples.json
+	rm -f /tmp/kostal_contract_samples.json
+	cd "$(FRONTEND_DIR)" && npm run check:api
+
+test: ## Build and run Ada unit, simulator & OpenAPI contract tests
 	$(ALR) exec -- gprbuild -j0 -p -P tests/kostal_monitor_tests.gpr
 	./tests/bin/test_kostal_monitor
+	./tests/bin/test_kostal_monitor --dump-contract /tmp/kostal_contract_samples.json
+	python3 api/validate_contract.py api/openapi.yaml /tmp/kostal_contract_samples.json
+	rm -f /tmp/kostal_contract_samples.json
 
 run-sim: all ## Build and run in built-in SunSpec simulator mode
 	./bin/kostal_monitor --simulate --http-port 8080

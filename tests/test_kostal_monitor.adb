@@ -2,6 +2,7 @@
 --  Copyright (c) 2026 Florian Fischer
 --  SPDX-License-Identifier: MIT
 
+with Ada.Command_Line;
 with Ada.Numerics;
 with Ada.Numerics.Long_Elementary_Functions;
 with Ada.Directories;
@@ -2275,7 +2276,314 @@ procedure Test_Kostal_Monitor is
          raise;
    end Test_Systemd_Watchdog;
 
+   procedure Dump_Contract_Samples (Out_Path : String) is
+      DB_File : constant String := "/tmp/kostal_contract_emit.db";
+      W       : Monitor.Database.Writer_Handle;
+      Base_Ts : constant Monitor.Time.Timestamp_Ms := 1_766_232_000_000;
+      Samples : Ada_JSON.JSON_Array := Ada_JSON.Empty_Array;
+      Root    : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+
+      procedure Rm_Emit_DB is
+         procedure Rm (P : String) is
+         begin
+            if Ada.Directories.Exists (P) then
+               Ada.Directories.Delete_File (P);
+            end if;
+         end Rm;
+      begin
+         Rm (DB_File);
+         Rm (DB_File & "-wal");
+         Rm (DB_File & "-shm");
+      end Rm_Emit_DB;
+
+      procedure Add_Sample (Schema_Name : String; Label : String; Raw_JSON : String) is
+         Parsed : constant Ada_JSON.Read_Result := Ada_JSON.Read (Raw_JSON);
+         Entry_Obj : constant Ada_JSON.JSON_Value := Ada_JSON.Create_Object;
+      begin
+         if not Parsed.Success then
+            raise Program_Error with "Invalid JSON emitted for " & Label & ": " & Raw_JSON;
+         end if;
+         Ada_JSON.Set_Field (Entry_Obj, "schema", Schema_Name);
+         Ada_JSON.Set_Field (Entry_Obj, "label", Label);
+         Ada_JSON.Set_Field (Entry_Obj, "payload", Parsed.Value);
+         Ada_JSON.Append (Samples, Entry_Obj);
+      end Add_Sample;
+
+      Inv_Full : constant Inverter_Sample :=
+        (Ts_Ms            => Base_Ts,
+         AC_Power_W       => 2400.0,
+         AC_Voltage_L1_V  => 230.2,
+         AC_Voltage_L2_V  => 230.5,
+         AC_Voltage_L3_V  => 229.8,
+         AC_Current_A     => 10.4,
+         AC_Current_L1_A  => 3.5,
+         AC_Current_L2_A  => 3.5,
+         AC_Current_L3_A  => 3.4,
+         AC_Frequency_Hz  => 50.01,
+         AC_VA            => 2420.0,
+         AC_VAR           => 120.0,
+         AC_PF            => 0.992,
+         AC_Energy_Wh     => 125_000.0,
+         DC_Power_W       => 2850.0,
+         DC_Voltage_V     => 510.0,
+         DC_Current_A     => 5.6,
+         Cabinet_Temp_C   => 38.2,
+         Heatsink_Temp_C  => 34.1,
+         Op_State         => 4,
+         Has_Grid_Metrics => False,
+         Has_Storage      => True,
+         Bat_SOC_Pct      => 64.5,
+         Bat_Power_W      => 300.0,
+         Bat_Voltage_V    => 318.0,
+         Bat_Current_A    => 0.94,
+         Bat_SOH_Pct      => 98.0,
+         Bat_Cycles       => 142,
+         Bat_Cell_V_Min   => 3.240,
+         Bat_Cell_V_Max   => 3.260,
+         Bat_Cell_V_Avg   => 3.250,
+         Bat_Status       => 2,
+         Bat_Alarm        => False,
+         MPPT_Count       => 2,
+         MPPT_Strings     =>
+           [1 => (1, 495.0, 3.0, 1485.0, 4, True),
+            2 => (2, 520.0, 2.6, 1365.0, 4, True),
+            others => <>],
+         RTT_Ms           => 420.0,
+         Valid            => True,
+         others           => <>);
+
+      Inv_Solo : constant Inverter_Sample :=
+        (Ts_Ms            => Base_Ts,
+         AC_Power_W       => 1800.0,
+         AC_Voltage_L1_V  => 230.0,
+         AC_Voltage_L2_V  => 230.0,
+         AC_Voltage_L3_V  => 230.0,
+         AC_Frequency_Hz  => 50.0,
+         DC_Power_W       => 1900.0,
+         Has_Grid_Metrics => True,
+         Has_Storage      => False,
+         Valid            => True,
+         others           => <>);
+
+      KSEM_Full : constant KSEM_Sample :=
+        (Ts_Ms           => Base_Ts,
+         Total_Power_W   => -1150.0,
+         Voltage_LN_V    => 230.1,
+         Voltage_LL_V    => 398.5,
+         Total_Current_A => 5.1,
+         Frequency_Hz    => 50.005,
+         Total_VA        => 1170.0,
+         Total_VAR       => -180.0,
+         Total_PF        => -0.983,
+         Total_Exp_Wh    => 200_000.0,
+         Total_Imp_Wh    => 85_000.0,
+         L1              => (-400.0, 230.1, 1.8, 410.0, -60.0, -0.976),
+         L2              => (-380.0, 230.3, 1.7, 390.0, -60.0, -0.974),
+         L3              => (-370.0, 229.9, 1.6, 370.0, -60.0, -1.0),
+         RTT_Ms          => 6.4,
+         Valid           => True,
+         others          => <>);
+
+      KSEM_Empty : KSEM_Sample;
+
+      Snap_Full : Live_Snapshot :=
+        (Now_Ms        => Base_Ts + 5_000,
+         Start_Time_Ms => Base_Ts - 60_000,
+         Simulate      => True,
+         Inverter      => Inv_Full,
+         KSEM          => KSEM_Full,
+         Inv_Meta      =>
+           (Role => To_Unbounded_String ("inverter"),
+            Host => To_Unbounded_String ("127.0.0.1"),
+            Port => 11502, Unit_Id => 71,
+            Manufacturer => To_Unbounded_String ("KOSTAL"),
+            Model => To_Unbounded_String ("PLENTICORE plus 10"),
+            Serial => To_Unbounded_String ("SIM123"),
+            Firmware => To_Unbounded_String ("2.0"),
+            Models_CSV => To_Unbounded_String ("1,103,160,802"),
+            Discovered => True, Updated_Ms => Base_Ts),
+         KSEM_Meta     =>
+           (Role => To_Unbounded_String ("ksem"),
+            Host => To_Unbounded_String ("127.0.0.1"),
+            Port => 10502, Unit_Id => 1,
+            Manufacturer => To_Unbounded_String ("KOSTAL"),
+            Model => To_Unbounded_String ("KSEM G2"),
+            Serial => To_Unbounded_String ("SIM456"),
+            Firmware => To_Unbounded_String ("2.5"),
+            Models_CSV => To_Unbounded_String ("1,203"),
+            Discovered => True, Updated_Ms => Base_Ts),
+         Inv_Stats     =>
+           (Enabled => True, Connected => True, Total_Polls => 100,
+            Error_Count => 0, Last_Poll_Ms => Base_Ts, Last_RTT_Ms => 420.0,
+            Effective_Hz => 1.0, Last_Error => Null_Unbounded_String),
+         KSEM_Stats    =>
+           (Enabled => True, Connected => True, Total_Polls => 500,
+            Error_Count => 0, Last_Poll_Ms => Base_Ts, Last_RTT_Ms => 6.4,
+            Effective_Hz => 5.0, Last_Error => Null_Unbounded_String),
+         Active_Events => 1,
+         Derived       => Compute_Derived (Inv_Full, KSEM_Full),
+         others        => <>);
+
+      Snap_Solo : constant Live_Snapshot :=
+        (Now_Ms        => Base_Ts + 5_000,
+         Start_Time_Ms => Base_Ts - 60_000,
+         Inverter      => Inv_Solo,
+         KSEM          => KSEM_Empty,
+         Inv_Stats     => Snap_Full.Inv_Stats,
+         KSEM_Stats    => (Enabled => False, Connected => False, others => <>),
+         Derived       => Compute_Derived (Inv_Solo, KSEM_Empty),
+         others        => <>);
+
+      Ev_Active : constant Event_Record :=
+        (Event_UID     => To_Unbounded_String ("ksem:over_voltage:L1:1"),
+         Start_Ts_Ms   => Base_Ts,
+         End_Ts_Ms     => 0,
+         Duration_Ms   => 600,
+         Source        => To_Unbounded_String ("ksem"),
+         Event_Type    => To_Unbounded_String ("over_voltage"),
+         Channel       => To_Unbounded_String ("L1"),
+         Severity      => To_Unbounded_String ("warning"),
+         Threshold     => 253.0,
+         Trigger_Value => 254.2,
+         Peak_Value    => 255.1,
+         Peak_Ts_Ms    => Base_Ts + 200,
+         Unit          => To_Unbounded_String ("V"),
+         Active        => True,
+         Trace_JSON    => To_Unbounded_String ("[[1766232000000,254.2],[1766232000200,255.1]]"));
+
+      Ev_Cleared : constant Event_Record :=
+        (Event_UID     => To_Unbounded_String ("ksem:over_voltage:L1:2"),
+         Start_Ts_Ms   => Base_Ts + 10_000,
+         End_Ts_Ms     => Base_Ts + 11_000,
+         Duration_Ms   => 1_000,
+         Source        => To_Unbounded_String ("ksem"),
+         Event_Type    => To_Unbounded_String ("over_voltage"),
+         Channel       => To_Unbounded_String ("L1"),
+         Severity      => To_Unbounded_String ("critical"),
+         Threshold     => 253.0,
+         Trigger_Value => 265.0,
+         Peak_Value    => 266.2,
+         Peak_Ts_Ms    => Base_Ts + 10_400,
+         Unit          => To_Unbounded_String ("V"),
+         Active        => False,
+         Trace_JSON    => To_Unbounded_String ("[]"));
+
+      DB_H    : DB_Health_Status :=
+        (Writer_Started => True, Writer_OK => True,
+         Last_Flush_Mono_Ms => 10_000, Last_Flush_Wall_Ms => Base_Ts,
+         Consecutive_Errors => 0, Last_Error => Null_Unbounded_String);
+      Healthy : Boolean;
+      H_JSON  : Unbounded_String;
+      Out_F   : File_Type;
+      Thr     : Event_Thresholds;
+   begin
+      Rm_Emit_DB;
+      Monitor.Database.Initialize_Schema (DB_File);
+      Monitor.Database.Open_Writer (W, DB_File);
+
+      declare
+         Inv_B  : Inverter_Sample_Array (1 .. 4);
+         KSEM_B : KSEM_Sample_Array (1 .. 4);
+         Ev_B   : constant Event_Record_Array (1 .. 2) := [Ev_Active, Ev_Cleared];
+      begin
+         for I in 1 .. 4 loop
+            Inv_B (I) := Inv_Full;
+            Inv_B (I).Ts_Ms := Base_Ts + Integer_64 (I - 1) * 10_000;
+            Inv_B (I).AC_Energy_Wh := 125_000.0 + Float (I - 1) * 50.0;
+            KSEM_B (I) := KSEM_Full;
+            KSEM_B (I).Ts_Ms := Base_Ts + Integer_64 (I - 1) * 10_000;
+            KSEM_B (I).Total_Exp_Wh := 200_000.0 + Float (I - 1) * 40.0;
+            KSEM_B (I).Total_Imp_Wh := 85_000.0 + Float (I - 1) * 10.0;
+         end loop;
+         Monitor.Database.Flush_Batch (W, Inv_B, KSEM_B);
+         Monitor.Database.Upsert_Events (W, Ev_B);
+      end;
+      Monitor.Database.Close_Writer (W);
+
+      Add_Sample ("LiveSnapshot", "LiveSnapshot (full PLENTICORE+KSEM)",
+                  To_String (Monitor.JSON.Live_Snapshot_JSON (Snap_Full)));
+      Add_Sample ("LiveSnapshot", "LiveSnapshot (inverter-only, no KSEM)",
+                  To_String (Monitor.JSON.Live_Snapshot_JSON (Snap_Solo)));
+
+      Add_Sample ("WsMessage", "WsMessage (live)",
+                  To_String (Monitor.JSON.WS_Live_JSON (Snap_Full)));
+      Add_Sample ("WsMessage", "WsMessage (sample inv+ksem)",
+                  To_String (Monitor.JSON.WS_Sample_JSON
+                               (True, Inv_Full, True, KSEM_Full, Snap_Full.Derived)));
+      Add_Sample ("WsMessage", "WsMessage (sample inv-only, no storage)",
+                  To_String (Monitor.JSON.WS_Sample_JSON
+                               (True, Inv_Solo, False, KSEM_Empty, Snap_Solo.Derived)));
+      Add_Sample ("WsMessage", "WsMessage (event active)",
+                  To_String (Monitor.JSON.WS_Event_JSON (Ev_Active)));
+      Add_Sample ("WsMessage", "WsMessage (event cleared)",
+                  To_String (Monitor.JSON.WS_Event_JSON (Ev_Cleared)));
+
+      Add_Sample ("HistoryResponse", "HistoryResponse",
+                  To_String (Monitor.Database.Query_History_JSON
+                               (DB_File, Base_Ts - 1_000, Base_Ts + 60_000, 100)));
+      Add_Sample ("MpptHistoryResponse", "MpptHistoryResponse",
+                  To_String (Monitor.Database.Query_MPPT_History_JSON
+                               (DB_File, Base_Ts - 1_000, Base_Ts + 60_000, 100)));
+      Add_Sample ("KsemPhasesResponse", "KsemPhasesResponse",
+                  To_String (Monitor.Database.Query_KSEM_Phases_JSON
+                               (DB_File, Base_Ts - 1_000, Base_Ts + 60_000, 100)));
+      Add_Sample ("GridQualityResponse", "GridQualityResponse",
+                  To_String (Monitor.Database.Query_Grid_Quality_JSON
+                               (DB_File, Base_Ts - 1_000, Base_Ts + 60_000)));
+      Add_Sample ("EnergySummaryResponse", "EnergySummaryResponse (day)",
+                  To_String (Monitor.Database.Query_Energy_Summary_JSON
+                               (DB_File, 30, "day")));
+      Add_Sample ("EnergySummaryResponse", "EnergySummaryResponse (month)",
+                  To_String (Monitor.Database.Query_Energy_Summary_JSON
+                               (DB_File, 12, "month")));
+      Add_Sample ("EventsResponse", "EventsResponse",
+                  To_String (Monitor.Database.Query_Events_JSON
+                               (DB_File, Base_Ts - 1_000, Base_Ts + 60_000, 50)));
+      Add_Sample ("EventTraceResponse", "EventTraceResponse",
+                  To_String (Monitor.Database.Query_Event_Trace_JSON (DB_File, 1)));
+      Add_Sample ("SystemStatusResponse", "SystemStatusResponse",
+                  To_String (Monitor.JSON.System_Status_JSON
+                               (Snap           => Snap_Full,
+                                DB             => Monitor.Database.Get_DB_Stats (DB_File),
+                                Inv_Int_Ms     => 1_000,
+                                Inv_DB_Int_Ms  => 5_000,
+                                Inv_Tau_Ms     => 5_000,
+                                KSEM_Int_Ms    => 200,
+                                KSEM_DB_Int_Ms => 2_000,
+                                KSEM_Tau_Ms    => 2_000,
+                                DB_Path        => DB_File,
+                                Retention_Days => 0,
+                                Max_Samples    => 2_000_000,
+                                Max_Events     => 10_000,
+                                Thresholds     => Thr)));
+
+      Monitor.JSON.Build_Health_JSON (Snap_Full, DB_H, 12_000, 1_000, False, Healthy, H_JSON);
+      pragma Unreferenced (Healthy);
+      Add_Sample ("HealthResponse", "HealthResponse (ok)", To_String (H_JSON));
+
+      Snap_Full.KSEM_Stats.Connected := False;
+      DB_H.Consecutive_Errors := 0;
+      Monitor.JSON.Build_Health_JSON (Snap_Full, DB_H, 12_000, 1_000, False, Healthy, H_JSON);
+      Add_Sample ("HealthResponse", "HealthResponse (degraded)", To_String (H_JSON));
+
+      Add_Sample ("ErrorResponse", "ErrorResponse",
+                  To_String (Monitor.JSON.Error_JSON ("Unauthorized")));
+
+      Ada_JSON.Set_Field (Root, "samples", Samples);
+      Create (Out_F, Out_File, Out_Path);
+      Put_Line (Out_F, To_String (Ada_JSON.Write (Root, Compact => True)));
+      Close (Out_F);
+      Rm_Emit_DB;
+   end Dump_Contract_Samples;
+
 begin
+   if Ada.Command_Line.Argument_Count = 2
+     and then Ada.Command_Line.Argument (1) = "--dump-contract"
+   then
+      Dump_Contract_Samples (Ada.Command_Line.Argument (2));
+      return;
+   end if;
+
    Put_Line ("=== kostal_monitor Integration Tests ===");
    Test_Time_Clock;
    Test_Database;

@@ -25,7 +25,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends make libssl-dev
+          sudo apt-get install -y --no-install-recommends make libssl-dev python3-yaml python3-jsonschema
 
       - name: Setup Alire
         uses: alire-project/setup-alire@v4
@@ -49,10 +49,13 @@ jobs:
           alr -n build
           alr -n build -- -XKOSTAL_BUILD_MODE=release
 
-      - name: Build and run Ada tests
+      - name: Build and run Ada tests & OpenAPI contract validation
         run: |
           alr exec -- gprbuild -j0 -p -P tests/kostal_monitor_tests.gpr
           ./tests/bin/test_kostal_monitor
+          ./tests/bin/test_kostal_monitor --dump-contract /tmp/kostal_contract_samples.json
+          python3 api/validate_contract.py api/openapi.yaml /tmp/kostal_contract_samples.json
+          rm -f /tmp/kostal_contract_samples.json
 
   frontend:
     runs-on: ubuntu-latest
@@ -69,9 +72,10 @@ jobs:
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install dependencies and build
+      - name: Install dependencies, check OpenAPI types, and build
         run: |
           npm ci
+          npm run check:api
           npm run build
 
   static-analysis:
@@ -86,7 +90,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends make libssl-dev
+          sudo apt-get install -y --no-install-recommends make libssl-dev python3-yaml python3-jsonschema
 
       - name: Setup Alire
         uses: alire-project/setup-alire@v4

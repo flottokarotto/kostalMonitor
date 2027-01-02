@@ -506,7 +506,16 @@ On Raspberry Pi under `systemd` hardening (`ProtectSystem=strict`), place `backu
 make test
 ```
 
-(Equivalent to `alr exec -- gprbuild -j0 -p -P tests/kostal_monitor_tests.gpr && ./tests/bin/test_kostal_monitor`.)
+(Equivalent to running the Ada unit/simulator tests plus validating real emitted JSON payloads against [api/openapi.yaml](api/openapi.yaml).)
+
+### API Contract-First Workflow
+
+[api/openapi.yaml](api/openapi.yaml) is the single source of truth for REST and WebSocket (`/ws`) payload schemas — structured as a blueprint for independent backend and frontend repositories (see [api/README.md](api/README.md)):
+
+```bash
+make gen-api         # Regenerate frontend/src/api.generated.ts from api/openapi.yaml
+make check-contract  # Verify both Ada JSON output and TS types match api/openapi.yaml
+```
 
 ## Systemd Service & Raspberry Pi Install
 
