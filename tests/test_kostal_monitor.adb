@@ -2558,12 +2558,17 @@ procedure Test_Kostal_Monitor is
                                 Thresholds     => Thr)));
 
       Monitor.JSON.Build_Health_JSON (Snap_Full, DB_H, 12_000, 1_000, False, Healthy, H_JSON);
-      pragma Unreferenced (Healthy);
+      if not Healthy then
+         raise Program_Error with "Expected Healthy=True for ok contract sample";
+      end if;
       Add_Sample ("HealthResponse", "HealthResponse (ok)", To_String (H_JSON));
 
       Snap_Full.KSEM_Stats.Connected := False;
       DB_H.Consecutive_Errors := 0;
       Monitor.JSON.Build_Health_JSON (Snap_Full, DB_H, 12_000, 1_000, False, Healthy, H_JSON);
+      if Healthy then
+         raise Program_Error with "Expected Healthy=False for degraded contract sample";
+      end if;
       Add_Sample ("HealthResponse", "HealthResponse (degraded)", To_String (H_JSON));
 
       Add_Sample ("ErrorResponse", "ErrorResponse",
